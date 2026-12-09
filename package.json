@@ -1,16 +1,24 @@
 {
   "name": "openworld-core",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared logic for the OpenWorld Format (.owf): floor-plan geometry, template resolution, derived exits, and YAML folder ⇄ .owf conversion. Used by the reference viewer, editor and validator.",
   "license": "MIT",
   "author": "Gavrilo Bozovic",
   "homepage": "https://openworld.observer",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gavrilo-bozovic/openworld-core.git"
+    "url": "git+https://github.com/openworld-format/core.git"
   },
-  "bugs": "https://github.com/gavrilo-bozovic/openworld-core/issues",
-  "keywords": ["openworld-format", "owf", "ttrpg", "tabletop-rpg", "dungeon-master", "floor-plan", "hexcrawl"],
+  "bugs": "https://github.com/openworld-format/core/issues",
+  "keywords": [
+    "openworld-format",
+    "owf",
+    "ttrpg",
+    "tabletop-rpg",
+    "dungeon-master",
+    "floor-plan",
+    "hexcrawl"
+  ],
   "type": "module",
   "main": "./src/index.js",
   "exports": {
@@ -18,8 +26,17 @@
     "./shape": "./src/shape.js",
     "./package.json": "./package.json"
   },
-  "files": ["src", "README.md", "LICENSE", "CHANGELOG.md"],
-  "sideEffects": ["./src/shape.js", "./src/index.js", "./src/world.js"],
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "sideEffects": [
+    "./src/shape.js",
+    "./src/index.js",
+    "./src/world.js"
+  ],
   "scripts": {
     "test": "node --test test/*.test.js"
   },

@@ -6,7 +6,7 @@ Shared logic for the [OpenWorld Format](https://openworld.observer) (`.owf`): wh
 - **Reading a world** (SPEC §11, §13): templates resolved, parents and ancestors, inherited attributes, exits of a place, passages leaving a place through its children, clues pointing to something.
 - **YAML folders** (SPEC §14.3): lifting the files of a folder into one `.owf` world.
 
-No dependencies, no DOM, no file system. It is used by the reference [viewer](https://github.com/gavrilo-bozovic/openworld-viewer), [editor](https://github.com/gavrilo-bozovic/openworld-editor) and [validator](https://github.com/gavrilo-bozovic/openworld-validator).
+No dependencies, no DOM, no file system. It is used by the reference [viewer](https://github.com/openworld-format/viewer), [editor](https://github.com/openworld-format/editor) and [validator](https://github.com/openworld-format/validator).
 
 ## Install
 
