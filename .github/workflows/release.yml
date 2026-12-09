@@ -5,7 +5,7 @@
 #   3. creates the GitHub release, with its notes from CHANGELOG.md.
 #
 # npm side, once: npmjs.com → openworld-core → Settings → Trusted Publisher → GitHub Actions,
-# organisation or user "gavrilo-bozovic", repository "openworld-core", workflow "release.yml".
+# organisation or user "openworld-format", repository "core", workflow "release.yml".
 name: Release
 
 on:
