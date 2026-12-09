@@ -1,0 +1,65 @@
+# Releases a version: push a tag "vX.Y.Z" matching package.json, and this workflow
+#   1. runs the tests,
+#   2. publishes the package on npm (trusted publishing: no token, provenance attached), unless
+#      that version is already there,
+#   3. creates the GitHub release, with its notes from CHANGELOG.md.
+#
+# npm side, once: npmjs.com → openworld-core → Settings → Trusted Publisher → GitHub Actions,
+# organisation or user "gavrilo-bozovic", repository "openworld-core", workflow "release.yml".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release
+  id-token: write # prove to npm that this workflow is publishing
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # trusted publishing needs a recent npm, newer than the one Node ships with
+      - name: Latest npm
+        run: npm install -g npm@latest && npm --version
+
+      - name: Tag and package.json agree
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: |
+          npm ci
+          npm test
+
+      - name: Publish on npm
+        run: |
+          if [ "$(npm view "openworld-core@$VERSION" version 2>/dev/null)" = "$VERSION" ]; then
+            echo "openworld-core@$VERSION is already on npm: not publishing it again."
+          else
+            npm publish --access public
+          fi
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the notes: this version's section of CHANGELOG.md, without its heading
+          awk -v v="$VERSION" '
+            /^## / { on = (index($0, "## " v " ") == 1 || $0 == "## " v); next }
+            on' CHANGELOG.md > notes.md
+          printf '\n\nOn npm: [openworld-core@%s](https://www.npmjs.com/package/openworld-core/v/%s)\n' "$VERSION" "$VERSION" >> notes.md
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag

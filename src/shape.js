@@ -1,0 +1,111 @@
+// OpenWorld Core: text floor plans (SPEC.md §8).
+// Loaded as a module or as a classic <script>, it defines globalThis.DMShape; the package also
+// exports it (import { DMShape } from "openworld-core").
+// Walls are borders: a shape holds only its own cells; a wall runs along every edge
+// between one of them and a cell that is not part of it.
+// Square grids, or pointy-top hex grids: a row starting with ">" is shifted half a cell right,
+// and one such row makes the whole shape hex.
+"use strict";
+
+(function (root) {
+  const GRID = ["up", "right", "down", "left"];
+  const HEX = ["up-right", "right", "down-right", "down-left", "left", "up-left"];
+  const STEP = { up: [0, -1], right: [1, 0], down: [0, 1], left: [-1, 0] };
+  // hex neighbours: rows alternate, so the rows above and below a plain row are shifted, and
+  // the other way round
+  const HEX_STEP = {
+    plain: { "up-right": [0, -1], right: [1, 0], "down-right": [0, 1], "down-left": [-1, 1], left: [-1, 0], "up-left": [-1, -1] },
+    shifted: { "up-right": [1, -1], right: [1, 0], "down-right": [1, 1], "down-left": [0, 1], left: [-1, 0], "up-left": [0, -1] },
+  };
+  // screen angle of each grid direction, counter-clockwise from the right
+  const ANGLE = { right: 0, "up-right": 60, up: 90, "up-left": 120, left: 180, "down-left": 240, down: 270, "down-right": 300 };
+  const COMPASS4 = ["n", "e", "s", "w"];
+  const COMPASS8 = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
+  const BUILT_IN = new Set([".", "#", " "]);
+  const SHIFT = ">";
+  const ROAD = "_"; // built-in from version 0.5: a road cell
+  const mod = (n, m) => ((n % m) + m) % m;
+  const R3 = Math.sqrt(3);
+
+  // rows of characters; trailing spaces carry no meaning, missing cells are outside
+  function parse(text) {
+    const raw = String(text ?? "").replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+    const marked = raw.map((r) => r.startsWith(SHIFT));
+    const hex = marked.some(Boolean);
+    const rows = raw.map((r, y) => (marked[y] ? r.slice(1) : r).replace(/\s+$/, ""));
+    const w = Math.max(0, ...rows.map((r) => r.length));
+    const at = (x, y) => (y < 0 || y >= rows.length || x < 0 ? " " : rows[y][x] ?? " ");
+    const inside = (x, y) => { const g = at(x, y); return g !== " " && g !== "#"; };
+    // which rows are shifted: they alternate from the first row that holds a cell
+    const y0 = Math.max(0, rows.findIndex((r) => /\S/.test(r)));
+    const shifted = (y) => hex && marked[y0] !== (mod(y - y0, 2) === 1);
+    const dirs = hex ? HEX : GRID;
+    const step = (x, y, d) => {
+      const [dx, dy] = hex ? HEX_STEP[shifted(y) ? "shifted" : "plain"][d] : STEP[d];
+      return [x + dx, y + dy];
+    };
+    // geometry, in cells: a square is 1 × 1; a hex is 1 wide between flat sides
+    const rowH = hex ? R3 / 2 : 1;
+    const R = 1 / R3;
+    const centre = (x, y) => (hex ? [x + 0.5 + (shifted(y) ? 0.5 : 0), y * rowH + R] : [x + 0.5, y + 0.5]);
+    const corners = (x, y) => {
+      if (!hex) return [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
+      const [cx, cy] = centre(x, y);
+      return [[cx, cy - R], [cx + 0.5, cy - R / 2], [cx + 0.5, cy + R / 2], [cx, cy + R], [cx - 0.5, cy + R / 2], [cx - 0.5, cy - R / 2]];
+    };
+    // the two ends of the edge on side d
+    const SQ_EDGE = { up: [0, 1], right: [1, 2], down: [2, 3], left: [3, 0] };
+    const HEX_EDGE = { "up-right": [0, 1], right: [1, 2], "down-right": [2, 3], "down-left": [3, 4], left: [4, 5], "up-left": [5, 0] };
+    const edge = (x, y, d) => { const c = corners(x, y); const [i, j] = (hex ? HEX_EDGE : SQ_EDGE)[d]; return [...c[i], ...c[j]]; };
+    return { rows, w, h: rows.length, at, inside, hex, marked, shifted, dirs, step, rowH, centre, corners, edge };
+  }
+
+  function cells(shape, glyph) {
+    const out = [];
+    shape.rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === glyph) out.push([x, y]); }));
+    return out;
+  }
+
+  // grid directions whose neighbour is not part of the location (its outer edges)
+  function outward(shape, x, y) {
+    return shape.dirs.filter((d) => !shape.inside(...shape.step(x, y, d)));
+  }
+
+  // quarter turns from north to the direction at the top of the drawing
+  const quarter = (up) => Math.max(0, COMPASS4.indexOf(up || "n"));
+  // a grid direction as a true compass direction; hex sides take the nearest of the eight
+  const toCompass = (gridDir, up) => COMPASS8[mod(Math.round((90 - ANGLE[gridDir] + 90 * quarter(up)) / 45), 8)];
+
+  const glyphFor = (legend, id) => Object.keys(legend || {}).find((g) => legend[g] === id) ?? null;
+
+  // The edge of a passage's cells that is the door, as a grid direction.
+  // `across(x, y, gridDir)` (optional) says whether the cell across that edge is the other
+  // end's cell for the same passage; it settles corners when both ends are placed.
+  // -> { gridDir, direction, reason }: reason is "absent", "floor" or "ambiguous"
+  function derive(shape, legend, id, up, across) {
+    const g = glyphFor(legend, id);
+    const list = g ? cells(shape, g) : [];
+    if (!list.length) return { gridDir: null, direction: null, reason: "absent" };
+    let common = null;
+    for (const [x, y] of list) {
+      const o = outward(shape, x, y);
+      common = common ? common.filter((d) => o.includes(d)) : o;
+    }
+    if (common.length > 1 && across) {
+      const facing = common.filter((d) => list.some(([x, y]) => across(x, y, d)));
+      if (facing.length === 1) common = facing;
+    }
+    if (common.length === 1) return { gridDir: common[0], direction: toCompass(common[0], up), reason: null };
+    const anyOut = list.some(([x, y]) => outward(shape, x, y).length);
+    return { gridDir: null, direction: null, reason: anyOut ? "ambiguous" : "floor" };
+  }
+
+  // `across` for derive(), when both rooms are placed on the same grid by their origins
+  const acrossFn = (shape, origin, other, otherOrigin, otherGlyph) => (x, y, d) => {
+    if (!otherGlyph) return false;
+    const [nx, ny] = shape.step(x, y, d);
+    return other.at(origin.x + nx - otherOrigin.x, origin.y + ny - otherOrigin.y) === otherGlyph;
+  };
+
+  root.DMShape = { parse, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
+})(globalThis);

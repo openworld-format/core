@@ -1,0 +1,43 @@
+# openworld-core
+
+Shared logic for the [OpenWorld Format](https://openworld.observer) (`.owf`): what every tool must compute the same way, so that a viewer, an editor and a validator read a world alike.
+
+- **Floor plans** (SPEC §8): parsing text plans on square and hex grids, walls as borders, which edge a door is drawn in and the compass direction it gives.
+- **Reading a world** (SPEC §11, §13): templates resolved, parents and ancestors, inherited attributes, exits of a place, passages leaving a place through its children, clues pointing to something.
+- **YAML folders** (SPEC §14.3): lifting the files of a folder into one `.owf` world.
+
+No dependencies, no DOM, no file system. It is used by the reference [viewer](https://github.com/gavrilo-bozovic/openworld-viewer), [editor](https://github.com/gavrilo-bozovic/openworld-editor) and [validator](https://github.com/gavrilo-bozovic/openworld-validator).
+
+## Install
+
+```sh
+npm install openworld-core
+```
+
+## Use
+
+```js
+import { readWorld, DMShape, liftFolder } from "openworld-core";
+
+const w = readWorld(JSON.parse(text));          // an .owf document
+w.get("common-room");                           // the object, its template resolved
+w.ancestors("common-room");                     // [village, inn]
+w.inherit("common-room", "grid");               // from the room, a parent, or the world
+w.exits("common-room");                         // [{ passage, here, there, to, side, otherSide, crossable, direction }]
+w.wallEdge(passage, "a");                       // the grid edge a passage is drawn in, or null in the floor
+
+const plan = DMShape.parse("..D..\n.....");     // a text floor plan
+DMShape.derive(plan, { D: "front-door" }, "front-door", "n"); // { gridDir: "up", direction: "n", reason: null }
+
+const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // parsed YAML files
+```
+
+`import "openworld-core/shape"` alone defines `globalThis.DMShape`; the same file also works as a classic `<script>`.
+
+## Format versions
+
+Version 0.1 of this package follows OpenWorld Format 0.7. Rules that changed between format versions (stairs against a wall, from 0.6) follow the version the world declares.
+
+## License
+
+MIT
