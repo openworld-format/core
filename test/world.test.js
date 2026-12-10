@@ -55,3 +55,39 @@ test("versions compare as numbers", () => {
   assert.ok(older("0.9", "0.10"));
   assert.ok(!older("0.7", "0.7"));
 });
+
+// the inn of SPEC §8.6: three rooms below, a hallway and two bedrooms above, on one grid
+const inn = (extra = {}) => ({ format: "openworld", version: "0.8", world: { title: "t" }, objects: [
+  { id: "village", type: "location" },
+  { id: "inn", type: "location", parent: "village", access: "passages", ...extra },
+  { id: "entrance", type: "location", parent: "inn", origin: { x: 0, y: 0 }, shape: "...\n...", level: "ground" },
+  { id: "common", type: "location", parent: "inn", origin: { x: 3, y: 0 }, shape: "...\n...", level: "ground" },
+  { id: "hallway", type: "location", parent: "inn", origin: { x: 3, y: 0 }, shape: "...\n...", level: "upper" },
+  { id: "room1", type: "location", parent: "inn", origin: { x: 0, y: 0 }, shape: "...\n...", level: "upper" },
+  { id: "d1", type: "passage", nature: "door", a: "entrance", b: "common" },
+  { id: "st", type: "passage", nature: "stairs", a: "common", b: "hallway", side_a: { direction: "up" }, side_b: { direction: "down" } },
+  { id: "d2", type: "passage", nature: "door", a: "hallway", b: "room1" },
+] });
+
+test("levels (0.8)", () => {
+  const w = readWorld(inn({ levels: [{ key: "ground", name: "Ground floor" }, { key: "upper", name: "Upstairs" }] }));
+  assert.deepEqual(w.levels("inn").map((l) => [l.key, l.rooms.map((o) => o.id)]), [["ground", ["entrance", "common"]], ["upper", ["hallway", "room1"]]]);
+  assert.equal(w.levelIndex("room1"), 1);
+  assert.equal(w.levelIndex("village"), null);
+  assert.equal(w.vertical(w.get("st"), "b"), "down");
+  assert.equal(w.vertical({ side_b: { direction: "up" } }, "a"), "down", "the other side, turned round");
+  assert.equal(w.across(w.get("st"), "a"), null, "rooms on two levels do not face each other");
+  const flat = readWorld(inn());
+  assert.deepEqual(flat.levels("inn").map((l) => l.rooms.length), [4]);
+});
+
+test("levels inferred from the passages", () => {
+  const w = readWorld(inn());
+  assert.deepEqual(w.inferLevels("inn"), [{ height: 0, rooms: ["entrance", "common"] }, { height: 1, rooms: ["hallway", "room1"] }]);
+  const down = inn();
+  down.objects[7] = { ...down.objects[7], side_a: { direction: "down" }, side_b: undefined };
+  assert.deepEqual(readWorld(down).inferLevels("inn").map((l) => l.rooms), [["hallway", "room1"], ["entrance", "common"]]);
+  const noStairs = inn();
+  noStairs.objects.splice(7, 1);
+  assert.equal(readWorld(noStairs).inferLevels("inn"), null);
+});

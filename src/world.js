@@ -1,4 +1,4 @@
-// OpenWorld Core: reading a world as the spec defines it (SPEC.md §6, §8.7, §11, §13).
+// OpenWorld Core: reading a world as the spec defines it (SPEC.md §6, §8.6, §8.7, §11, §13).
 // No DOM and no file system: give it the parsed .owf document.
 import "./shape.js";
 
@@ -56,7 +56,7 @@ export function readWorld(doc) {
   // a corner door is settled by the other end's cell when both rooms are placed on one grid
   const across = (p, end) => {
     const here = get(p[end]), there = get(p[end === "a" ? "b" : "a"]);
-    if (!here?.origin || !there?.origin || here.parent !== there.parent || !shapeOf(there.id)) return null;
+    if (!here?.origin || !there?.origin || here.parent !== there.parent || (here.level ?? null) !== (there.level ?? null) || !shapeOf(there.id)) return null;
     return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(there.id), there.origin, S.glyphFor(there.legend, p.id));
   };
   /** what the shape at end `end` says of passage p (§8.7): { gridDir, direction, reason } */
@@ -94,10 +94,75 @@ export function readWorld(doc) {
   });
   /** §13.5: the clues whose targets include id */
   const cluesPointingTo = (id) => all.filter((o) => o.type === "clue" && (o.targets || []).includes(id));
-  /** §13.6: the child locations placed on P's grid */
+  /** §13.6: the child locations placed on P's grid, all levels together */
   const level = (P) => (children.get(P) || []).filter((o) => o.type === "location" && o.origin);
+  /** §13.6: the levels of P, from the bottom up: [{ key, name, rooms }]. Without `levels`, one level
+   *  with key and name null holding every placed child. A room naming no level of P is on none. */
+  const levels = (P) => {
+    const placed = level(P), declared = Array.isArray(get(P)?.levels) ? get(P).levels : null;
+    if (!declared) return [{ key: null, name: null, rooms: placed }];
+    return declared.map((l) => ({ key: l.key, name: l.name, rooms: placed.filter((o) => o.level === l.key) }));
+  };
+  /** the index (from the bottom) of the level location id is on among its parent's, or null */
+  const levelIndex = (id) => {
+    const o = get(id), ls = o?.parent && get(o.parent)?.levels;
+    if (!Array.isArray(ls) || !o.origin) return null;
+    const i = ls.findIndex((l) => l.key === o.level);
+    return i < 0 ? null : i;
+  };
+  /** whether a passage goes up or down from its end `end`: "up", "down" or null. A side's own
+   *  direction says it; failing that, the other side's, turned round. */
+  const vertical = (p, end) => {
+    const here = p[`side_${end}`]?.direction, there = p[`side_${end === "a" ? "b" : "a"}`]?.direction;
+    if (here === "up" || here === "down") return here;
+    return there === "up" ? "down" : there === "down" ? "up" : null;
+  };
+  /** For a world without levels: P's placed children grouped into the levels their passages imply,
+   *  from the bottom up: [{ height, rooms: [ids] }], height 0 being the lowest group found first.
+   *  Rooms joined by passages that are not up or down share a level; a passage going up from one
+   *  room puts the other one level higher. Null when no passage goes up or down between them. */
+  const inferLevels = (P) => {
+    const rooms = level(P), ids = new Set(rooms.map((o) => o.id));
+    const inside = passages.filter((p) => ids.has(p.a) && ids.has(p.b) && p.a !== p.b);
+    if (!inside.some((p) => vertical(p, "a"))) return null;
+    // groups joined without going up or down
+    const group = new Map(rooms.map((o) => [o.id, o.id]));
+    const find = (x) => (group.get(x) === x ? x : (group.set(x, find(group.get(x))), group.get(x)));
+    for (const p of inside) if (!vertical(p, "a")) group.set(find(p.a), find(p.b));
+    // heights from the up and down passages, group by group, in file order
+    const steps = new Map();
+    for (const p of inside) {
+      const v = vertical(p, "a");
+      if (!v) continue;
+      const [ga, gb] = [find(p.a), find(p.b)], d = v === "up" ? 1 : -1;
+      if (ga === gb) continue;
+      if (!steps.has(ga)) steps.set(ga, []);
+      if (!steps.has(gb)) steps.set(gb, []);
+      steps.get(ga).push([gb, d]);
+      steps.get(gb).push([ga, -d]);
+    }
+    const height = new Map();
+    for (const o of rooms) {
+      const g = find(o.id);
+      if (height.has(g)) continue;
+      height.set(g, 0);
+      const queue = [g];
+      while (queue.length) {
+        const x = queue.shift();
+        for (const [y, d] of steps.get(x) || []) if (!height.has(y)) { height.set(y, height.get(x) + d); queue.push(y); }
+      }
+    }
+    const byHeight = new Map();
+    for (const o of rooms) {
+      const h = height.get(find(o.id));
+      if (!byHeight.has(h)) byHeight.set(h, []);
+      byHeight.get(h).push(o.id);
+    }
+    const min = Math.min(...byHeight.keys());
+    return [...byHeight.keys()].sort((x, y) => x - y).map((h) => ({ height: h - min, rooms: byHeight.get(h) }));
+  };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, across, derive, direction, inFloor, wallEdge,
-    exits, exitsThroughDescendants, cluesPointingTo, level };
+    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }
