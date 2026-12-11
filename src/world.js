@@ -47,15 +47,50 @@ export function readWorld(doc) {
   const locationOf = (id) => { for (const o of up(id)) { if (o.type === "location") return o.id; if (o.type === "passage") return o.a; } return null; };
 
   const shapes = new Map();
+  // a location's shape; a site with an origin and no shape stands on one cell (§7.4, from 0.9)
+  const isSiteMark = (o) => !!o && o.type === "location" && !o.shape && !!o.site && !!o.origin;
+  const gridHex = (pid) => {
+    const P = get(pid);
+    if (P?.shape) return S.parse(P.shape).hex;
+    const sib = (children.get(pid) || []).find((c) => c.shape && c.origin);
+    return sib ? S.parse(sib.shape).hex : false;
+  };
   const shapeOf = (id) => {
     const o = get(id);
-    if (!o?.shape) return null;
-    if (!shapes.has(id)) shapes.set(id, S.parse(o.shape));
+    if (!o?.shape && !isSiteMark(o)) return null;
+    if (!shapes.has(id)) shapes.set(id, S.parse(o.shape ?? S.siteText(gridHex(o.parent), o.origin.y)));
     return shapes.get(id);
   };
+  // ---------- entering a place without a passage (§7.2, from 0.9) ----------
+  const placesIn = (id) => (children.get(id) || []).filter((c) => c.type === "location" && !c.template);
+  /** the passages joining `from` to `id` or a place within it: [{ passage, end }], `end` the side within `id` */
+  const waysInto = (id, from) => {
+    const out = [];
+    if (!from || from === id || within(from, id)) return out;
+    for (const p of passages) for (const [e, o] of [["a", "b"], ["b", "a"]])
+      if (p[o] === from && (p[e] === id || within(p[e], id))) out.push({ passage: p, end: e });
+    return out;
+  };
+  /** the room a party going to `id` without a passage is put in: its `entry`, else the inner end of
+   *  its first entrance (§13.3), else its first child; down to a place with no places inside */
+  const entryOf = (id, seen = new Set()) => {
+    const L = get(id);
+    if (!L || seen.has(id) || !placesIn(id).length) return L ? id : null;
+    seen.add(id);
+    let r = L.entry && get(L.entry) && within(L.entry, id) && L.entry !== id ? L.entry : null;
+    if (!r) for (const p of passages) {
+      const ia = within(p.a, id) && p.a !== id, ib = within(p.b, id) && p.b !== id;
+      if (ia !== ib) { r = ia ? p.a : p.b; break; }
+    }
+    return entryOf(r || placesIn(id)[0].id, seen);
+  };
+
   // a corner door is settled by the other end's cell when both rooms are placed on one grid
   const across = (p, end) => {
     const here = get(p[end]), there = get(p[end === "a" ? "b" : "a"]);
+    // the other end is in a site on one cell beside this place: the edge they share (§7.4)
+    if (here?.origin && there && !(there.origin && there.parent === here.parent))
+      for (const o of up(there.id)) if (o.parent === here.parent && isSiteMark(o)) return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(o.id), o.origin, ".");
     if (!here?.origin || !there?.origin || here.parent !== there.parent || (here.level ?? null) !== (there.level ?? null) || !shapeOf(there.id)) return null;
     return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(there.id), there.origin, S.glyphFor(there.legend, p.id));
   };
@@ -163,6 +198,6 @@ export function readWorld(doc) {
   };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }

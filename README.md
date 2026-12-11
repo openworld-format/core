@@ -26,6 +26,8 @@ w.inherit("common-room", "grid");               // from the room, a parent, or t
 w.exits("common-room");                         // [{ passage, here, there, to, side, otherSide, crossable, direction }]
 w.wallEdge(passage, "a");                       // the grid edge a passage is drawn in, or null in the floor
 w.levels("inn");                                // [{ key, name, rooms }], from the bottom up (format 0.8)
+w.entryOf("inn");                               // the room a party arriving without a passage is in (format 0.9)
+w.waysInto("inn", "street");                    // [{ passage, end }]: the passages from the street into the inn
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
 const plan = DMShape.parse("..D..\n.....");     // a text floor plan
@@ -38,7 +40,7 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 ## Format versions
 
-Version 0.2 of this package follows OpenWorld Format 0.8. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8) follow the version the world declares.
+Version 0.3 of this package follows OpenWorld Format 0.9. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9) follow the version the world declares.
 
 ## License
 

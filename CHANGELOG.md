@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+
+For OWF 0.9.
+
+- A site on one cell (SPEC §7.4): `shapeOf` gives a location with a `site`, an `origin` and no `shape` a one-cell shape of its parent's grid kind; `isSiteMark` tells it. `across` settles a passage into a place within such a site by the edge it shares with the room.
+- `entryOf(id)`: the room a party going to a place without a passage is put in (SPEC §7.2): its `entry`, else the inner end of its first entrance, else its first child, down to a place with no places inside.
+- `waysInto(id, from)`: the passages joining `from` to a place or a place within it (SPEC §13.4).
+- `DMShape.siteText(hex, y)`: the text of a one-cell shape.
+
 ## 0.2.0 — 2026-12-10
 
 - **OpenWorld Format 0.8: levels.** `levels(P)` gives the levels of a place from the bottom up, with their rooms; a place without `levels` has one. `levelIndex(id)` says which level a room is on, and `vertical(passage, end)` whether a passage goes up or down from an end.

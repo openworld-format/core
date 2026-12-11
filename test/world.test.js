@@ -91,3 +91,41 @@ test("levels inferred from the passages", () => {
   noStairs.objects.splice(7, 1);
   assert.equal(readWorld(noStairs).inferLevels("inn"), null);
 });
+
+test("entering a place (0.9): entry, the way in from where you are, else the first entrance", () => {
+  const doc = { format: "openworld", version: "0.9", world: { title: "t" }, objects: [
+    { id: "village", type: "location" },
+    { id: "street", type: "location", parent: "village" },
+    { id: "yard", type: "location", parent: "village" },
+    { id: "inn", type: "location", parent: "village", access: "passages" },
+    { id: "floor", type: "location", parent: "inn", access: "passages" },
+    { id: "cellar", type: "location", parent: "floor" },
+    { id: "common", type: "location", parent: "floor" },
+    { id: "stable", type: "location", parent: "floor" },
+    { id: "door", type: "passage", a: "street", b: "common" },
+    { id: "back", type: "passage", a: "yard", b: "stable" },
+    { id: "side", type: "passage", a: "yard", b: "common" },
+  ] };
+  const W = readWorld(doc);
+  assert.equal(W.entryOf("inn"), "common");
+  assert.deepEqual(W.waysInto("inn", "street").map((w) => w.passage.id), ["door"]);
+  assert.deepEqual(W.waysInto("inn", "yard").map((w) => `${w.passage.id}:${w.end}`), ["back:b", "side:b"]);
+  assert.deepEqual(W.waysInto("inn", "common"), []);
+  doc.objects[3].entry = "stable";
+  assert.equal(readWorld(doc).entryOf("inn"), "stable");
+  assert.equal(readWorld(doc).entryOf("common"), "common");
+});
+
+test("a site with an origin and no shape stands on one cell (0.9)", () => {
+  const W = readWorld({ format: "openworld", version: "0.9", world: { title: "t" }, objects: [
+    { id: "vale", type: "location" },
+    { id: "road", type: "location", parent: "vale", origin: { x: 0, y: 0 }, shape: "..\n>..", legend: {} },
+    { id: "town", type: "location", parent: "vale", site: "village", origin: { x: 2, y: 1 } },
+    { id: "hut", type: "location", parent: "vale", site: "camp", origin: { x: 3, y: 0 } },
+  ] });
+  assert.ok(W.isSiteMark(W.get("town")));
+  assert.equal(W.shapeOf("town").hex, true);
+  assert.equal(W.shapeOf("town").shifted(0), true);
+  assert.equal(W.shapeOf("hut").shifted(0), false);
+  assert.equal(W.shapeOf("vale"), null);
+});

@@ -107,5 +107,8 @@
     return other.at(origin.x + nx - otherOrigin.x, origin.y + ny - otherOrigin.y) === otherGlyph;
   };
 
-  root.DMShape = { parse, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
+  // a site standing on one cell of its parent's grid (SPEC §7.4, from 0.9): the text of a one-cell
+  // shape of that grid's kind, for a cell on row y (a hex on an odd row is a shifted one)
+  const siteText = (hex, y) => (!hex ? "." : y % 2 === 1 ? ">." : ".\n>");
+  root.DMShape = { parse, siteText, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
 })(globalThis);
