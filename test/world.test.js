@@ -129,3 +129,47 @@ test("a site with an origin and no shape stands on one cell (0.9)", () => {
   assert.equal(W.shapeOf("hut").shifted(0), false);
   assert.equal(W.shapeOf("vale"), null);
 });
+
+test("unbounded places and their neighbours (0.10)", () => {
+  const w = readWorld({ format: "openworld", version: "0.10", world: { title: "t" }, objects: [
+    { id: "village", type: "location", bounded: false },
+    { id: "street", type: "location", parent: "village", origin: { x: 0, y: 0 }, shape: "....\n...." },
+    { id: "paddock", type: "location", parent: "village", origin: { x: 0, y: 2 }, shape: ".." },
+    { id: "garden", type: "location", parent: "village", origin: { x: 2, y: 2 }, shape: "..", bounded: false },
+    { id: "inn", type: "location", parent: "village", origin: { x: 4, y: 0 }, shape: "..\n..", bounded: true },
+    { id: "far", type: "location", parent: "village", origin: { x: 0, y: 5 }, shape: "." },
+    { id: "cellar", type: "location", parent: "inn", origin: { x: 0, y: 0 }, shape: "." },
+  ] });
+  assert.equal(w.bounded("street"), false);
+  assert.equal(w.bounded("inn"), true);
+  assert.equal(w.bounded("cellar"), true); // inherits from the inn
+  assert.deepEqual(w.neighbours("street").map((n) => n.id), ["paddock", "garden"]);
+  assert.deepEqual(w.neighbours("street")[0].directions, ["s"]);
+  assert.equal(w.neighbours("street")[0].edges.length, 2);
+  assert.deepEqual(w.neighbours("paddock").map((n) => n.id), ["street", "garden"]);
+  assert.deepEqual(w.neighbours("inn"), []); // bounded: none, and the street does not count it
+  assert.deepEqual(w.neighbours("far"), []);
+  // before 0.10 everything is bounded
+  const old = readWorld({ format: "openworld", version: "0.9", world: { title: "t" }, objects: [
+    { id: "v", type: "location", bounded: false },
+    { id: "a", type: "location", parent: "v", origin: { x: 0, y: 0 }, shape: "." },
+    { id: "b", type: "location", parent: "v", origin: { x: 1, y: 0 }, shape: "." },
+  ] });
+  assert.equal(old.bounded("a"), true);
+  assert.deepEqual(old.neighbours("a"), []);
+});
+
+test("neighbours on a hex grid, and a site on one cell (0.10)", () => {
+  const w = readWorld({ format: "openworld", version: "0.10", world: { title: "t" }, objects: [
+    { id: "vale", type: "location", bounded: false },
+    { id: "north", type: "location", parent: "vale", origin: { x: 0, y: 0 }, shape: "...\n>" },
+    { id: "south", type: "location", parent: "vale", origin: { x: 0, y: 1 }, shape: ">..." },
+    { id: "hamlet", type: "location", parent: "vale", origin: { x: 3, y: 0 }, site: "village" },
+  ] });
+  const n = w.neighbours("north");
+  assert.deepEqual(n.map((x) => x.id), ["south", "hamlet"]);
+  // three cells above three shifted ones: each touches one or two below
+  assert.equal(n[0].edges.length, 5);
+  assert.deepEqual(n[1].directions, ["e"]);
+  assert.deepEqual(w.neighbours("hamlet").map((x) => x.id), ["north", "south"]);
+});

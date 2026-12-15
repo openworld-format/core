@@ -1,4 +1,4 @@
-// OpenWorld Core: reading a world as the spec defines it (SPEC.md §6, §8.6, §8.7, §11, §13).
+// OpenWorld Core: reading a world as the spec defines it (SPEC.md §6, §7.5, §8.6, §8.7, §11, §13).
 // No DOM and no file system: give it the parsed .owf document.
 import "./shape.js";
 
@@ -115,6 +115,39 @@ export function readWorld(doc) {
     return sh.dirs.find((d) => cells.every(([x, y]) => S.outward(sh, x, y).includes(d)) && S.toCompass(d, up_) === w) || null;
   };
 
+  // ---------- unbounded places and their neighbours (§7.5, §13.2, from 0.10) ----------
+  /** whether location id is bounded: its own `bounded`, else its nearest ancestor's, else true;
+   *  always true in a world of a version before 0.10 */
+  const bounded = (id) => older(version, "0.10") || inherit(id, "bounded") !== false;
+  const nbCache = new Map();
+  /** the neighbours of an unbounded placed location: the unbounded locations placed under the same
+   *  parent, on the same level, sharing an edge with it. [{ id, edges: [{ x, y, dir }], directions }]:
+   *  the shared edges in L's own cells and grid directions, and their compass directions (§13.2) */
+  const neighbours = (id) => {
+    if (nbCache.has(id)) return nbCache.get(id);
+    const out = [];
+    nbCache.set(id, out);
+    const L = get(id), sh = L?.type === "location" && L.origin && L.parent && !bounded(id) ? shapeOf(id) : null;
+    if (!sh) return out;
+    const up_ = inherit(id, "orientation")?.up;
+    for (const o of children.get(L.parent) || []) {
+      if (o.id === id || o.type !== "location" || o.template || !o.origin || (o.level ?? null) !== (L.level ?? null) || bounded(o.id)) continue;
+      const osh = shapeOf(o.id);
+      if (!osh || osh.hex !== sh.hex) continue;
+      const edges = [];
+      for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) {
+        if (!sh.inside(x, y)) continue;
+        for (const d of sh.dirs) {
+          const [nx, ny] = sh.step(x, y, d);
+          if (sh.inside(nx, ny)) continue;
+          if (osh.inside(L.origin.x + nx - o.origin.x, L.origin.y + ny - o.origin.y)) edges.push({ x, y, dir: d });
+        }
+      }
+      if (edges.length) out.push({ id: o.id, edges, directions: [...new Set(edges.map((e) => S.toCompass(e.dir, up_)))] });
+    }
+    return out;
+  };
+
   /** §13.2: the passages with L as one end, seen from L */
   const exits = (L) => passages.filter((p) => p.a === L || p.b === L).flatMap((p) => (p.a === L && p.b === L ? ["a", "b"] : [p.a === L ? "a" : "b"]).map((here) => {
     const there = here === "a" ? "b" : "a", flow = p.flow || "both";
@@ -198,6 +231,6 @@ export function readWorld(doc) {
   };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — 2026-12-15
+
+For OWF 0.10.
+
+- `bounded(id)`: whether leaving a place takes a passage (SPEC §7.5). It is the place's own `bounded`, else its nearest ancestor's, else true, and always true in a world older than 0.10.
+- `neighbours(id)`: the unbounded places placed beside an unbounded place on the same grid and level, which the party can walk into with no passage (SPEC §13.2). Each comes with the edges they share and their compass directions. A site on one cell counts as its cell.
+
 ## 0.3.1 — 2026-12-15
 
 - **Reading a plan stays quick whatever its text.** A row with a very long run of spaces before its last cell made `parse` slow enough to freeze a page. It now takes time in proportion to the text. Plans read exactly as before.
