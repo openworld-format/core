@@ -29,10 +29,13 @@
 
   // rows of characters; trailing spaces carry no meaning, missing cells are outside
   function parse(text) {
-    const raw = String(text ?? "").replace(/\r/g, "").replace(/\n+$/, "").split("\n");
+    let src = String(text ?? "").replace(/\r/g, "");
+    let end = src.length;
+    while (end > 0 && src[end - 1] === "\n") end--; // the newlines at the end (not a regex: it is linear)
+    const raw = src.slice(0, end).split("\n");
     const marked = raw.map((r) => r.startsWith(SHIFT));
     const hex = marked.some(Boolean);
-    const rows = raw.map((r, y) => (marked[y] ? r.slice(1) : r).replace(/\s+$/, ""));
+    const rows = raw.map((r, y) => (marked[y] ? r.slice(1) : r).trimEnd());
     const w = Math.max(0, ...rows.map((r) => r.length));
     const at = (x, y) => (y < 0 || y >= rows.length || x < 0 ? " " : rows[y][x] ?? " ");
     const inside = (x, y) => { const g = at(x, y); return g !== " " && g !== "#"; };

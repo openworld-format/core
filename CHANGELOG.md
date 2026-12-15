@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1 — 2026-12-15
+
+- **Reading a plan stays quick whatever its text.** A row with a very long run of spaces before its last cell made `parse` slow enough to freeze a page. It now takes time in proportion to the text. Plans read exactly as before.
+- Releases install a fixed version of npm and run no package's install scripts.
+
 ## 0.3.0 — 2026-12-11
 
 For OWF 0.9.
