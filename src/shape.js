@@ -27,6 +27,45 @@
   const mod = (n, m) => ((n % m) + m) % m;
   const R3 = Math.sqrt(3);
 
+  // the geometry of a grid, in cells, without any shape: a square is 1 × 1, a hex 1 wide between
+  // flat sides, pointy-top. `shifted(y)` says which rows are shifted half a cell right (a hex grid's
+  // odd rows, by default). Shared by every tool that draws or hit-tests a plan.
+  function grid(hex, shifted = (y) => mod(y, 2) === 1) {
+    const sh = hex ? shifted : () => false;
+    const rowH = hex ? R3 / 2 : 1;
+    const R = 1 / R3;
+    const centre = (x, y) => (hex ? [x + 0.5 + (sh(y) ? 0.5 : 0), y * rowH + R] : [x + 0.5, y + 0.5]);
+    const corners = (x, y) => {
+      if (!hex) return [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
+      const [cx, cy] = centre(x, y);
+      return [[cx, cy - R], [cx + 0.5, cy - R / 2], [cx + 0.5, cy + R / 2], [cx, cy + R], [cx - 0.5, cy + R / 2], [cx - 0.5, cy - R / 2]];
+    };
+    // the two ends of the edge on side d
+    const edge = (x, y, d) => { const c = corners(x, y); const [i, j] = (hex ? HEX_EDGE : SQ_EDGE)[d]; return [...c[i], ...c[j]]; };
+    // the cell a point is in
+    const cellAt = (px, py) => {
+      if (!hex) return [Math.floor(px), Math.floor(py)];
+      let best = Infinity, out = [0, 0];
+      const yr = Math.floor((py - R + rowH / 2) / rowH);
+      for (let y = yr - 1; y <= yr + 1; y++) {
+        const xr = Math.round(px - 0.5 - (sh(y) ? 0.5 : 0));
+        for (let x = xr - 1; x <= xr + 1; x++) {
+          const [cx, cy] = centre(x, y);
+          const d = (cx - px) ** 2 + (cy - py) ** 2;
+          if (d < best) { best = d; out = [x, y]; }
+        }
+      }
+      return out;
+    };
+    const step = (x, y, d) => {
+      const [dx, dy] = hex ? HEX_STEP[sh(y) ? "shifted" : "plain"][d] : STEP[d];
+      return [x + dx, y + dy];
+    };
+    return { hex, shifted: sh, dirs: hex ? HEX : GRID, step, rowH, radius: hex ? R : Math.SQRT1_2, centre, corners, edge, cellAt };
+  }
+  const SQ_EDGE = { up: [0, 1], right: [1, 2], down: [2, 3], left: [3, 0] };
+  const HEX_EDGE = { "up-right": [0, 1], right: [1, 2], "down-right": [2, 3], "down-left": [3, 4], left: [4, 5], "up-left": [5, 0] };
+
   // rows of characters; trailing spaces carry no meaning, missing cells are outside
   function parse(text) {
     let src = String(text ?? "").replace(/\r/g, "");
@@ -42,25 +81,8 @@
     // which rows are shifted: they alternate from the first row that holds a cell
     const y0 = Math.max(0, rows.findIndex((r) => /\S/.test(r)));
     const shifted = (y) => hex && marked[y0] !== (mod(y - y0, 2) === 1);
-    const dirs = hex ? HEX : GRID;
-    const step = (x, y, d) => {
-      const [dx, dy] = hex ? HEX_STEP[shifted(y) ? "shifted" : "plain"][d] : STEP[d];
-      return [x + dx, y + dy];
-    };
-    // geometry, in cells: a square is 1 × 1; a hex is 1 wide between flat sides
-    const rowH = hex ? R3 / 2 : 1;
-    const R = 1 / R3;
-    const centre = (x, y) => (hex ? [x + 0.5 + (shifted(y) ? 0.5 : 0), y * rowH + R] : [x + 0.5, y + 0.5]);
-    const corners = (x, y) => {
-      if (!hex) return [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
-      const [cx, cy] = centre(x, y);
-      return [[cx, cy - R], [cx + 0.5, cy - R / 2], [cx + 0.5, cy + R / 2], [cx, cy + R], [cx - 0.5, cy + R / 2], [cx - 0.5, cy - R / 2]];
-    };
-    // the two ends of the edge on side d
-    const SQ_EDGE = { up: [0, 1], right: [1, 2], down: [2, 3], left: [3, 0] };
-    const HEX_EDGE = { "up-right": [0, 1], right: [1, 2], "down-right": [2, 3], "down-left": [3, 4], left: [4, 5], "up-left": [5, 0] };
-    const edge = (x, y, d) => { const c = corners(x, y); const [i, j] = (hex ? HEX_EDGE : SQ_EDGE)[d]; return [...c[i], ...c[j]]; };
-    return { rows, w, h: rows.length, at, inside, hex, marked, shifted, dirs, step, rowH, centre, corners, edge };
+    const { dirs, step, rowH, centre, corners, edge, cellAt } = grid(hex, shifted);
+    return { rows, w, h: rows.length, at, inside, hex, marked, shifted, dirs, step, rowH, centre, corners, edge, cellAt };
   }
 
   function cells(shape, glyph) {
@@ -113,5 +135,5 @@
   // a site standing on one cell of its parent's grid (SPEC §7.4, from 0.9): the text of a one-cell
   // shape of that grid's kind, for a cell on row y (a hex on an odd row is a shifted one)
   const siteText = (hex, y) => (!hex ? "." : y % 2 === 1 ? ">." : ".\n>");
-  root.DMShape = { parse, siteText, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
+  root.DMShape = { parse, grid, siteText, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
 })(globalThis);

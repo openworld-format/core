@@ -242,3 +242,18 @@ test("groups, footprints and side entrances (0.12)", () => {
   assert.equal(old.isGroup("wood"), false);
   assert.deepEqual(old.placedOn("vale").map((o) => o.id), ["field", "town", "hill"]);
 });
+
+test("grid geometry without a shape", async () => {
+  const { DMShape } = await import("../src/index.js");
+  const sq = DMShape.grid(false);
+  assert.deepEqual(sq.centre(2, 3), [2.5, 3.5]);
+  assert.deepEqual(sq.cellAt(2.9, 3.1), [2, 3]);
+  const hx = DMShape.grid(true);
+  for (const [x, y] of [[0, 0], [3, 1], [4, 2], [7, 5]]) assert.deepEqual(hx.cellAt(...hx.centre(x, y)), [x, y]);
+  assert.equal(hx.corners(1, 1).length, 6);
+  assert.deepEqual(hx.step(2, 1, "up-right"), [3, 0]); // a shifted row
+  // a shape's geometry is the grid's, with its own shifted rows
+  const s = DMShape.parse(".A.\n>...");
+  assert.deepEqual(s.centre(1, 1), DMShape.grid(true).centre(1, 1));
+  assert.deepEqual(s.cellAt(...s.centre(2, 1)), [2, 1]);
+});

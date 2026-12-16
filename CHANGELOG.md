@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 — 2026-12-16
+
+- `DMShape.grid(hex, shifted)`: the geometry of a square or hex grid without a shape (cell centres and corners, the ends of a side, a cell's neighbour, and `cellAt(x, y)`, the cell a point is in). A parsed shape's geometry is this grid's, with its own shifted rows, and it has `cellAt` too. The editor and viewer share it.
+
 ## 0.6.0 — 2026-12-16
 
 For OWF 0.12.
