@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — 2026-12-16
+
+For OWF 0.11.
+
+- `kind(name)`: a kind of ground (SPEC §7.6), built in or declared in `world.kinds`, with its display name, how it moves (`open`, `difficult`, `wade`, `swim`, `impassable`), its colour, description and DM notes. A world's declaration changes a built-in kind key by key. Null for an unknown name.
+- `kinds()`: every kind of the world, built-in ones first.
+- `movesOn(id)`: how the party moves on a location's ground; `"open"` with no ground, or in a world older than 0.11.
+- `MOVES` and `BUILTIN_KINDS` are exported.
+
 ## 0.4.0 — 2026-12-15
 
 For OWF 0.10.

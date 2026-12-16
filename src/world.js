@@ -7,6 +7,29 @@ const S = globalThis.DMShape;
 /** natures that are in the floor or ceiling when their side goes up or down (§8.7, from 0.6) */
 export const FLOOR_NATURES = new Set(["stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft"]);
 
+/** the five ways a kind of ground moves (§7.6, from 0.11) */
+export const MOVES = ["open", "difficult", "wade", "swim", "impassable"];
+/** the built-in kinds of ground (§7.6): how each moves, and its suggested colour (none for the
+ *  terrain kinds drawn over their location's ground) */
+export const BUILTIN_KINDS = Object.freeze({
+  grassland: { moves: "open", color: "#9cc96f" },
+  farmland: { moves: "open", color: "#d3cf7a" },
+  heath: { moves: "difficult", color: "#a8935e" },
+  scrub: { moves: "difficult", color: "#8a9c5c" },
+  forest: { moves: "difficult", color: "#4f8a45" },
+  hills: { moves: "open", color: "#c9b083" },
+  mountains: { moves: "difficult", color: "#9a8b7e" },
+  marsh: { moves: "difficult", color: "#86a596" },
+  desert: { moves: "open", color: "#e3cf96" },
+  snow: { moves: "difficult", color: "#f2f4f5" },
+  water: { moves: "swim", color: "#6fa8d6" },
+  paved: { moves: "open", color: "#a7a39c" },
+  difficult: { moves: "difficult" },
+  "shallow-water": { moves: "wade", color: "#8cc3e8" },
+  "deep-water": { moves: "swim", color: "#3f74b5" },
+  impassable: { moves: "impassable" },
+});
+
 /** whether format version a is older than b ("0.5" < "0.10") */
 export function older(a, b) {
   const [x, y] = String(a).split(".").map(Number), [u, v] = String(b).split(".").map(Number);
@@ -114,6 +137,26 @@ export function readWorld(doc) {
     const cells = S.cells(sh, S.glyphFor(loc.legend, p.id)), w = p[`side_${end}`]?.direction;
     return sh.dirs.find((d) => cells.every(([x, y]) => S.outward(sh, x, y).includes(d)) && S.toCompass(d, up_) === w) || null;
   };
+
+  // ---------- kinds of ground (§7.6) ----------
+  const declared = (!older(version, "0.11") && doc.world?.kinds) || {};
+  const kindCache = new Map();
+  /** a kind of ground by name: { key, name, moves, color, description, notes, builtin, declared },
+   *  the world's declaration over the built-in one, key by key; null for an unknown name */
+  const kind = (key) => {
+    if (!key) return null;
+    if (kindCache.has(key)) return kindCache.get(key);
+    const b = Object.hasOwn(BUILTIN_KINDS, key) ? BUILTIN_KINDS[key] : null, d = Object.hasOwn(declared, key) ? declared[key] : null;
+    const k = b || d ? { key, name: key, ...b, ...d, builtin: !!b, declared: !!d } : null;
+    if (k && !MOVES.includes(k.moves)) k.moves = "open";
+    kindCache.set(key, k);
+    return k;
+  };
+  /** every kind of this world: the built-in ones, then the ones it declares */
+  const kinds = () => [...new Set([...Object.keys(BUILTIN_KINDS), ...Object.keys(declared)])].map(kind);
+  /** how the party moves on a location's ground (§7.6): from 0.11 its ground's kind; "open" before,
+   *  or with no ground */
+  const movesOn = (id) => (older(version, "0.11") ? null : kind(get(id)?.ground)?.moves) || "open";
 
   // ---------- unbounded places and their neighbours (§7.5, §13.2, from 0.10) ----------
   /** whether location id is bounded: its own `bounded`, else its nearest ancestor's, else true;
@@ -231,6 +274,6 @@ export function readWorld(doc) {
   };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }

@@ -173,3 +173,29 @@ test("neighbours on a hex grid, and a site on one cell (0.10)", () => {
   assert.deepEqual(n[1].directions, ["e"]);
   assert.deepEqual(w.neighbours("hamlet").map((x) => x.id), ["north", "south"]);
 });
+
+test("kinds of ground (0.11)", () => {
+  const doc = (version, kinds) => ({ format: "openworld", version, world: { title: "W", kinds }, objects: [
+    { id: "root", type: "location", name: "Root" },
+    { id: "shelf", type: "location", name: "Shelf", parent: "root", ground: "ice-shelf" },
+    { id: "wood", type: "location", name: "Wood", parent: "root", ground: "forest" },
+    { id: "field", type: "location", name: "Field", parent: "root", ground: "grassland" },
+  ] });
+  const w = readWorld(doc("0.11", { "ice-shelf": { name: "Ice shelf", moves: "difficult", color: "#dfeef5", notes: "Slippery." }, forest: { moves: "impassable" } }));
+  assert.equal(w.kind("ice-shelf").name, "Ice shelf");
+  assert.equal(w.kind("ice-shelf").declared, true);
+  assert.equal(w.kind("ice-shelf").builtin, false);
+  assert.equal(w.kind("forest").moves, "impassable");
+  assert.equal(w.kind("forest").color, "#4f8a45");
+  assert.equal(w.kind("forest").name, "forest");
+  assert.equal(w.kind("nowhere"), null);
+  assert.equal(w.movesOn("wood"), "impassable");
+  assert.equal(w.movesOn("shelf"), "difficult");
+  assert.equal(w.movesOn("field"), "open");
+  assert.equal(w.movesOn("root"), "open");
+  assert.ok(w.kinds().some((k) => k.key === "ice-shelf"));
+  // before 0.11, kinds are not read and ground does not move
+  const old = readWorld(doc("0.10", { forest: { moves: "impassable" } }));
+  assert.equal(old.kind("forest").moves, "difficult");
+  assert.equal(old.movesOn("wood"), "open");
+});
