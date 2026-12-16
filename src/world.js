@@ -69,19 +69,33 @@ export function readWorld(doc) {
   /** §13.1: the first location following parent from the object itself; a passage's a end */
   const locationOf = (id) => { for (const o of up(id)) { if (o.type === "location") return o.id; if (o.type === "passage") return o.a; } return null; };
 
+  // ---------- groups (§7.7, from 0.12) ----------
+  /** whether a location is a group: its places are parts of it, laid on its parent's map */
+  const isGroup = (o) => { o = typeof o === "string" ? get(o) : o; return !!o && o.type === "location" && o.group === true && !older(version, "0.12"); };
+  /** the group a location is a part of, or null */
+  const groupOf = (id) => { const p = get(get(id)?.parent); return isGroup(p) ? p.id : null; };
+  /** the map a placed location is on: its parent, or, through groups, the nearest ancestor that is
+   *  not a group (§8.6). Its `origin` is on that map's grid. */
+  const mapOf = (id) => { let p = get(get(id)?.parent); while (isGroup(p)) p = get(p.parent); return p?.id ?? null; };
+  /** the locations placed on P's map: its children with an origin, and the parts of its groups */
+  const placedOn = (P) => (children.get(P) || []).flatMap((o) => o.type !== "location" ? [] : isGroup(o) ? placedOn(o.id) : o.origin ? [o] : []);
+  /** a location's ground: its own; a part without one has its group's (§7.7) */
+  const groundOf = (id) => { for (let o = get(id); o; o = isGroup(o.parent) ? get(o.parent) : null) if (o.ground) return o.ground; return null; };
+
   const shapes = new Map();
-  // a location's shape; a site with an origin and no shape stands on one cell (§7.4, from 0.9)
+  // a location's shape; a site with an origin and no shape stands on one cell (§7.4, from 0.9), or
+  // on the cells of its footprint (from 0.12)
   const isSiteMark = (o) => !!o && o.type === "location" && !o.shape && !!o.site && !!o.origin;
   const gridHex = (pid) => {
     const P = get(pid);
     if (P?.shape) return S.parse(P.shape).hex;
-    const sib = (children.get(pid) || []).find((c) => c.shape && c.origin);
-    return sib ? S.parse(sib.shape).hex : false;
+    const sib = placedOn(pid).find((c) => c.shape || (c.footprint && !older(version, "0.12")));
+    return sib ? S.parse(sib.shape ?? sib.footprint).hex : false;
   };
   const shapeOf = (id) => {
     const o = get(id);
     if (!o?.shape && !isSiteMark(o)) return null;
-    if (!shapes.has(id)) shapes.set(id, S.parse(o.shape ?? S.siteText(gridHex(o.parent), o.origin.y)));
+    if (!shapes.has(id)) shapes.set(id, S.parse(o.shape ?? (o.footprint && !older(version, "0.12") ? o.footprint : S.siteText(gridHex(mapOf(id)), o.origin.y))));
     return shapes.get(id);
   };
   // ---------- entering a place without a passage (§7.2, from 0.9) ----------
@@ -107,14 +121,34 @@ export function readWorld(doc) {
     }
     return entryOf(r || placesIn(id)[0].id, seen);
   };
+  /** where a party going to `id` from `from` without a passage arrives (§13.4): for a group (from
+   *  0.12), the part of it beside where the party is, else the part nearest to it on the map, else
+   *  its entry; for any other place, entryOf */
+  const arrive = (id, from) => {
+    if (!isGroup(id)) return entryOf(id);
+    const parts = placedOn(id);
+    if (from) {
+      const beside = parts.find((o) => neighbours(o.id).some((n) => n.id === from));
+      if (beside) return entryOf(beside.id);
+      const F = get(from), fsh = F?.origin && mapOf(from) === mapOf(parts[0]?.id) ? shapeOf(from) : null;
+      if (fsh) {
+        const centre = (o) => { const sh = shapeOf(o.id); let n = 0, cx = 0, cy = 0; for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) if (sh.inside(x, y)) { const [a, b] = sh.centre(x, y); cx += a + o.origin.x; cy += b + o.origin.y * sh.rowH; n++; } return n ? [cx / n, cy / n] : [0, 0]; };
+        const [fx, fy] = centre(F);
+        const near = parts.filter((o) => shapeOf(o.id)).map((o) => { const [x, y] = centre(o); return [(x - fx) ** 2 + (y - fy) ** 2, o]; }).sort((a, b) => a[0] - b[0])[0];
+        if (near) return entryOf(near[1].id);
+      }
+    }
+    return entryOf(id);
+  };
 
   // a corner door is settled by the other end's cell when both rooms are placed on one grid
   const across = (p, end) => {
     const here = get(p[end]), there = get(p[end === "a" ? "b" : "a"]);
     // the other end is in a site on one cell beside this place: the edge they share (§7.4)
-    if (here?.origin && there && !(there.origin && there.parent === here.parent))
-      for (const o of up(there.id)) if (o.parent === here.parent && isSiteMark(o)) return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(o.id), o.origin, ".");
-    if (!here?.origin || !there?.origin || here.parent !== there.parent || (here.level ?? null) !== (there.level ?? null) || !shapeOf(there.id)) return null;
+    const map = here?.origin ? mapOf(here.id) : null;
+    if (here?.origin && there && !(there.origin && mapOf(there.id) === map))
+      for (const o of up(there.id)) if (o.origin && mapOf(o.id) === map && isSiteMark(o)) return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(o.id), o.origin, ".");
+    if (!here?.origin || !there?.origin || mapOf(there.id) !== map || (here.level ?? null) !== (there.level ?? null) || !shapeOf(there.id)) return null;
     return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(there.id), there.origin, S.glyphFor(there.legend, p.id));
   };
   /** what the shape at end `end` says of passage p (§8.7): { gridDir, direction, reason } */
@@ -132,10 +166,14 @@ export function readWorld(doc) {
   const wallEdge = (p, end) => {
     if (inFloor(p, end)) return null;
     const r = derive(p, end);
-    if (r.gridDir || r.reason !== "ambiguous") return r.gridDir;
+    if (r.gridDir || (r.reason !== "ambiguous" && r.reason !== "floor")) return r.gridDir;
     const loc = get(p[end]), sh = shapeOf(p[end]), up_ = inherit(loc.id, "orientation")?.up;
     const cells = S.cells(sh, S.glyphFor(loc.legend, p.id)), w = p[`side_${end}`]?.direction;
-    return sh.dirs.find((d) => cells.every(([x, y]) => S.outward(sh, x, y).includes(d)) && S.toCompass(d, up_) === w) || null;
+    // from 0.12, a written compass direction also puts a passage on that side of a cell that has no
+    // outer edge there: a cave mouth in the side of a hex of mountain (§8.7)
+    const open = !older(version, "0.12");
+    if (r.reason !== "ambiguous" && !open) return null;
+    return sh.dirs.find((d) => (open || cells.every(([x, y]) => S.outward(sh, x, y).includes(d))) && S.toCompass(d, up_) === w) || null;
   };
 
   // ---------- kinds of ground (§7.6) ----------
@@ -156,15 +194,15 @@ export function readWorld(doc) {
   const kinds = () => [...new Set([...Object.keys(BUILTIN_KINDS), ...Object.keys(declared)])].map(kind);
   /** how the party moves on a location's ground (§7.6): from 0.11 its ground's kind; "open" before,
    *  or with no ground */
-  const movesOn = (id) => (older(version, "0.11") ? null : kind(get(id)?.ground)?.moves) || "open";
+  const movesOn = (id) => (older(version, "0.11") ? null : kind(groundOf(id))?.moves) || "open";
 
   // ---------- unbounded places and their neighbours (§7.5, §13.2, from 0.10) ----------
   /** whether location id is bounded: its own `bounded`, else its nearest ancestor's, else true;
    *  always true in a world of a version before 0.10 */
   const bounded = (id) => older(version, "0.10") || inherit(id, "bounded") !== false;
   const nbCache = new Map();
-  /** the neighbours of an unbounded placed location: the unbounded locations placed under the same
-   *  parent, on the same level, sharing an edge with it. [{ id, edges: [{ x, y, dir }], directions }]:
+  /** the neighbours of an unbounded placed location: the unbounded locations placed on the same
+   *  map (from 0.12 through groups), on the same level, sharing an edge with it. [{ id, edges: [{ x, y, dir }], directions }]:
    *  the shared edges in L's own cells and grid directions, and their compass directions (§13.2) */
   const neighbours = (id) => {
     if (nbCache.has(id)) return nbCache.get(id);
@@ -173,7 +211,7 @@ export function readWorld(doc) {
     const L = get(id), sh = L?.type === "location" && L.origin && L.parent && !bounded(id) ? shapeOf(id) : null;
     if (!sh) return out;
     const up_ = inherit(id, "orientation")?.up;
-    for (const o of children.get(L.parent) || []) {
+    for (const o of placedOn(mapOf(id))) {
       if (o.id === id || o.type !== "location" || o.template || !o.origin || (o.level ?? null) !== (L.level ?? null) || bounded(o.id)) continue;
       const osh = shapeOf(o.id);
       if (!osh || osh.hex !== sh.hex) continue;
@@ -205,8 +243,9 @@ export function readWorld(doc) {
   });
   /** §13.5: the clues whose targets include id */
   const cluesPointingTo = (id) => all.filter((o) => o.type === "clue" && (o.targets || []).includes(id));
-  /** §13.6: the child locations placed on P's grid, all levels together */
-  const level = (P) => (children.get(P) || []).filter((o) => o.type === "location" && o.origin);
+  /** §13.6: the locations placed on P's grid, all levels together: its children with an origin and,
+   *  from 0.12, the parts of its groups */
+  const level = (P) => placedOn(P);
   /** §13.6: the levels of P, from the bottom up: [{ key, name, rooms }]. Without `levels`, one level
    *  with key and name null holding every placed child. A room naming no level of P is on none. */
   const levels = (P) => {
@@ -216,7 +255,7 @@ export function readWorld(doc) {
   };
   /** the index (from the bottom) of the level location id is on among its parent's, or null */
   const levelIndex = (id) => {
-    const o = get(id), ls = o?.parent && get(o.parent)?.levels;
+    const o = get(id), ls = o?.parent && get(mapOf(id))?.levels;
     if (!Array.isArray(ls) || !o.origin) return null;
     const i = ls.findIndex((l) => l.key === o.level);
     return i < 0 ? null : i;
@@ -274,6 +313,6 @@ export function readWorld(doc) {
   };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, waysInto, entryOf, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }

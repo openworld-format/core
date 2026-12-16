@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 — 2026-12-16
+
+For OWF 0.12.
+
+- Groups (SPEC §7.7): `isGroup(id)`, `groupOf(id)` (the group a part is in), `mapOf(id)` (the place whose map a location is drawn on: its parent, through groups) and `placedOn(id)` (the locations placed on a map, through its groups).
+- `arrive(id, from)`: where the party is on arriving at a place. For a group, the part beside the place it comes from, else the part nearest it, else its entry.
+- `groundOf(id)`: a location's ground, else its group's. `movesOn` uses it.
+- `neighbours`, `levelIndex`, the placed rooms of a level and the check for passages across a shared edge go through groups: the parts of a map's groups are on that map.
+- A site's `footprint` (SPEC §7.4) gives its cells on its parent's map.
+- From 0.12 a passage with a written compass direction is drawn on that side of its cell, even when the side is not on the outside of the room (SPEC §8.7).
+
 ## 0.5.0 — 2026-12-16
 
 For OWF 0.11.

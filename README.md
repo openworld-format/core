@@ -31,6 +31,8 @@ w.waysInto("inn", "street");                    // [{ passage, end }]: the passa
 w.neighbours("street");                         // [{ id, edges, directions }]: open ground beside it, entered freely (format 0.10)
 w.kind("forest");                               // { key, name, moves, color, description, notes, builtin, declared } (format 0.11)
 w.movesOn("greywood");                          // "open" | "difficult" | "wade" | "swim" | "impassable": by its ground
+w.mapOf("greywood-3");                          // the place whose map it is drawn on, through groups (format 0.12)
+w.arrive("greywood", "road-8");                 // the part of a group the party is in, coming from a place
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
 const plan = DMShape.parse("..D..\n.....");     // a text floor plan
@@ -43,7 +45,7 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 ## Format versions
 
-Version 0.5 of this package follows OpenWorld Format 0.11. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11) follow the version the world declares.
+Version 0.6 of this package follows OpenWorld Format 0.12. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12) follow the version the world declares.
 
 ## License
 

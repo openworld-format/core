@@ -199,3 +199,46 @@ test("kinds of ground (0.11)", () => {
   assert.equal(old.kind("forest").moves, "difficult");
   assert.equal(old.movesOn("wood"), "open");
 });
+
+test("groups, footprints and side entrances (0.12)", () => {
+  const doc = (version) => ({ format: "openworld", version, world: { title: "W" }, objects: [
+    { id: "vale", type: "location", name: "Vale", bounded: false, shape: "....\n>....\n....\n>....\n" },
+    { id: "wood", type: "location", name: "The Wood", parent: "vale", group: true, ground: "forest" },
+    { id: "w1", type: "location", parent: "wood", shape: "..\n>", origin: { x: 0, y: 0 } },
+    { id: "w2", type: "location", parent: "wood", shape: ">..", origin: { x: 0, y: 1 }, ground: "marsh" },
+    { id: "field", type: "location", name: "Field", parent: "vale", shape: "..\n>..", origin: { x: 2, y: 0 }, ground: "grassland" },
+    { id: "town", type: "location", name: "Town", parent: "vale", site: "town", origin: { x: 0, y: 2 }, footprint: "..\n>.", bounded: true },
+    { id: "hill", type: "location", name: "Hill", parent: "vale", shape: "..", origin: { x: 2, y: 2 } },
+    { id: "caves", type: "location", name: "Caves", parent: "vale" },
+    { id: "mouth", type: "passage", a: "hill", b: "caves", nature: "path", side_a: { direction: "w" } },
+  ] });
+  const w = readWorld(doc("0.12"));
+  assert.equal(w.isGroup("wood"), true);
+  assert.equal(w.groupOf("w1"), "wood");
+  assert.equal(w.mapOf("w1"), "vale");
+  assert.deepEqual(w.placedOn("vale").map((o) => o.id), ["w1", "w2", "field", "town", "hill"]);
+  // a part's ground is its own, else its group's
+  assert.equal(w.groundOf("w1"), "forest");
+  assert.equal(w.groundOf("w2"), "marsh");
+  assert.equal(w.movesOn("w1"), "difficult");
+  // neighbours across groups
+  assert.deepEqual(w.neighbours("w1").map((n) => n.id).sort(), ["field", "w2"]);
+  assert.ok(w.neighbours("field").some((n) => n.id === "w1"));
+  // a footprint covers several cells of the map
+  const t = w.shapeOf("town");
+  assert.equal(t.hex, true);
+  assert.equal([t.inside(0, 0), t.inside(1, 0), t.inside(0, 1), t.inside(1, 1)].join(), "true,true,true,false");
+  // going to the group from the field puts the party in the part beside it
+  assert.equal(w.arrive("wood", "field"), "w1");
+  assert.equal(w.arrive("wood", "hill"), "w2");
+  assert.equal(w.arrive("field", "w1"), "field");
+  // a passage on a cell with no outer edge there, on the side its compass direction names
+  const w2 = readWorld({ ...doc("0.12"), objects: doc("0.12").objects.map((o) => (o.id === "hill" ? { ...o, shape: ".A.\n>", legend: { A: "mouth" } } : o)) });
+  assert.equal(w2.wallEdge(w2.passages[0], "a"), "left");
+  const w11 = readWorld({ ...doc("0.11"), objects: doc("0.11").objects.map((o) => (o.id === "hill" ? { ...o, shape: ".A.\n>", legend: { A: "mouth" } } : o)) });
+  assert.equal(w11.wallEdge(w11.passages[0], "a"), null);
+  // before 0.12, groups are ordinary places
+  const old = readWorld(doc("0.11"));
+  assert.equal(old.isGroup("wood"), false);
+  assert.deepEqual(old.placedOn("vale").map((o) => o.id), ["field", "town", "hill"]);
+});
