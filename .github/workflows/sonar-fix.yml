@@ -1,0 +1,19 @@
+# When SonarQube Cloud finds problems on a pull request, Claude tries to fix them.
+# The workflow itself is shared: https://github.com/openworld-format/.github
+name: Fix Sonar findings
+
+on:
+  check_run:
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  fix:
+    if: contains(github.event.check_run.app.slug, 'sonar')
+    uses: openworld-format/.github/.github/workflows/sonar-fix.yml@main
+    with:
+      allowed-dirs: src
+    secrets: inherit
