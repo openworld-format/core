@@ -1,4 +1,5 @@
 # Releases a version: push a tag "vX.Y.Z" matching package.json, and this workflow
+#   0. refuses the tag unless its commit is on main and SonarQube Cloud passed that commit,
 #   1. runs the tests,
 #   2. publishes the package on npm (trusted publishing: no token, provenance attached), unless
 #      that version is already there,
@@ -21,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the whole history, to tell whether the tag is on main
 
       - uses: actions/setup-node@v5
         with:
@@ -39,6 +42,40 @@ jobs:
             exit 1
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: The tag is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main: only commits merged into main are released."
+            exit 1
+          fi
+
+      # SonarQube Cloud analyses main after each merge; wait for its analysis of this very commit
+      # (at most about 10 minutes), then release only if the quality gate passed
+      - name: SonarQube Cloud passed this commit
+        env:
+          PROJECT: openworld-format_core
+          API: https://sonarcloud.io/api
+        run: |
+          for i in $(seq 1 40); do
+            curl -fsS -o analyses.json "$API/project_analyses/search?project=$PROJECT&branch=main&ps=1"
+            REV=$(jq -r '.analyses[0].revision // ""' analyses.json)
+            [ "$REV" = "$GITHUB_SHA" ] && break
+            echo "Sonar's latest analysis of main is for ${REV:-nothing}, not $GITHUB_SHA yet; waiting…"
+            sleep 15
+          done
+          if [ "$REV" != "$GITHUB_SHA" ]; then
+            echo "::error::SonarQube Cloud has not analysed $GITHUB_SHA on main: not releasing."
+            exit 1
+          fi
+          curl -fsS -o gate.json "$API/qualitygates/project_status?projectKey=$PROJECT&branch=main"
+          STATUS=$(jq -r '.projectStatus.status' gate.json)
+          if [ "$STATUS" != "OK" ]; then
+            echo "::error::SonarQube Cloud's quality gate on $GITHUB_SHA is $STATUS: not releasing. See https://sonarcloud.io/summary/new_code?id=$PROJECT"
+            exit 1
+          fi
+          echo "SonarQube Cloud passed $GITHUB_SHA."
 
       - name: Test
         run: |
