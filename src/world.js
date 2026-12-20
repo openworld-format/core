@@ -1,6 +1,7 @@
 // OpenWorld Core: reading a world as the spec defines it (SPEC.md §6, §7.5, §8.6, §8.7, §11, §13).
 // No DOM and no file system: give it the parsed .owf document.
 import "./shape.js";
+import { surface, layOn } from "./surface.js";
 
 const S = globalThis.DMShape;
 
@@ -82,6 +83,14 @@ export function readWorld(doc) {
   /** a location's ground: its own; a part without one has its group's (§7.7) */
   const groundOf = (id) => { for (let o = get(id); o; o = isGroup(o.parent) ? get(o.parent) : null) if (o.ground) return o.ground; return null; };
 
+  // ---------- maps that join up with themselves (§8.10, from 0.14) ----------
+  const surfaces = new Map();
+  /** the surface of location id's map (a cylinder, a sphere), or null when the map is flat */
+  const surfaceOf = (id) => {
+    if (!surfaces.has(id)) surfaces.set(id, older(version, "0.14") ? null : surface(get(id)?.surface));
+    return surfaces.get(id);
+  };
+
   const shapes = new Map();
   // a location's shape; a site with an origin and no shape stands on one cell (§7.4, from 0.9), or
   // on the cells of its footprint (from 0.12)
@@ -95,7 +104,11 @@ export function readWorld(doc) {
   const shapeOf = (id) => {
     const o = get(id);
     if (!o?.shape && !isSiteMark(o)) return null;
-    if (!shapes.has(id)) shapes.set(id, S.parse(o.shape ?? (o.footprint && !older(version, "0.12") ? o.footprint : S.siteText(gridHex(mapOf(id)), o.origin.y))));
+    if (!shapes.has(id)) {
+      const sf = o.origin ? surfaceOf(mapOf(id)) : o.shape ? surfaceOf(id) : null;
+      const sh = S.parse(o.shape ?? (o.footprint && !older(version, "0.12") ? o.footprint : S.siteText(!!sf || gridHex(mapOf(id)), o.origin.y)));
+      shapes.set(id, sf && sh.hex ? layOn(sh, o.origin ?? { x: 0, y: 0 }, sf) : sh);
+    }
     return shapes.get(id);
   };
   // ---------- entering a place without a passage (§7.2, from 0.9) ----------
@@ -133,8 +146,10 @@ export function readWorld(doc) {
       const F = get(from), fsh = F?.origin && mapOf(from) === mapOf(parts[0]?.id) ? shapeOf(from) : null;
       if (fsh) {
         const centre = (o) => { const sh = shapeOf(o.id); let n = 0, cx = 0, cy = 0; for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) if (sh.inside(x, y)) { const [a, b] = sh.centre(x, y); cx += a + o.origin.x; cy += b + o.origin.y * sh.rowH; n++; } return n ? [cx / n, cy / n] : [0, 0]; };
-        const [fx, fy] = centre(F);
-        const near = parts.filter((o) => shapeOf(o.id)).map((o) => { const [x, y] = centre(o); return [(x - fx) ** 2 + (y - fy) ** 2, o]; }).sort((a, b) => a[0] - b[0])[0];
+        // on a cylinder or a sphere, the middle of its cells in space
+        const inSpace = (o) => { const sh = shapeOf(o.id), m = [0, 0, 0]; let n = 0; sh.rows.forEach((r, y) => [...r].forEach((g, x) => { const c = sh.inside(x, y) && sh.mapCell(x, y); if (c) { sh.surface.position(...c).forEach((v, i) => (m[i] += v)); n++; } })); return m.map((v) => v / (n || 1)); };
+        const middle = fsh.surface ? inSpace : centre, f = middle(F);
+        const near = parts.filter((o) => shapeOf(o.id)).map((o) => [middle(o).reduce((a, v, i) => a + (v - f[i]) ** 2, 0), o]).sort((a, b) => a[0] - b[0])[0];
         if (near) return entryOf(near[1].id);
       }
     }
@@ -155,7 +170,10 @@ export function readWorld(doc) {
   const derive = (p, end) => {
     const loc = get(p[end]), sh = shapeOf(p[end]);
     if (!sh) return { gridDir: null, direction: null, reason: "absent" };
-    return S.derive(sh, loc.legend, p.id, inherit(loc.id, "orientation")?.up, across(p, end));
+    const r = S.derive(sh, loc.legend, p.id, inherit(loc.id, "orientation")?.up, across(p, end));
+    // on a sphere the side's direction depends on the cell it is on (§8.10)
+    if (r.gridDir && sh.surface) r.direction = compassOf(loc.id, ...S.cells(sh, S.glyphFor(loc.legend, p.id))[0], r.gridDir);
+    return r;
   };
   /** the direction of an end: written, or derived from the shape (§9.3) */
   const direction = (p, end) => p[`side_${end}`]?.direction || derive(p, end).direction || null;
@@ -173,7 +191,7 @@ export function readWorld(doc) {
     // outer edge there: a cave mouth in the side of a hex of mountain (§8.7)
     const open = !older(version, "0.12");
     if (r.reason !== "ambiguous" && !open) return null;
-    return sh.dirs.find((d) => (open || cells.every(([x, y]) => S.outward(sh, x, y).includes(d))) && S.toCompass(d, up_) === w) || null;
+    return sh.dirs.find((d) => (open || cells.every(([x, y]) => S.outward(sh, x, y).includes(d))) && (sh.surface ? compassOf(loc.id, ...cells[0], d) : S.toCompass(d, up_)) === w) || null;
   };
 
   // ---------- kinds of ground (§7.6) ----------
@@ -201,6 +219,28 @@ export function readWorld(doc) {
    *  always true in a world of a version before 0.10 */
   const bounded = (id) => older(version, "0.10") || inherit(id, "bounded") !== false;
   const nbCache = new Map();
+  // which location each cell of a map that joins up belongs to: "x,y" -> id
+  const onCells = new Map();
+  const cellsOn = (map, level) => {
+    const key = `${level ?? ""}|${map}`;
+    if (!onCells.has(key)) {
+      const m = new Map();
+      for (const o of placedOn(map)) {
+        const sh = o.template || (o.level ?? null) !== level ? null : shapeOf(o.id);
+        if (sh?.surface) sh.rows.forEach((r, y) => [...r].forEach((g, x) => { const c = sh.inside(x, y) && sh.mapCell(x, y); if (c) m.set(c.join(), o.id); }));
+      }
+      onCells.set(key, m);
+    }
+    return onCells.get(key);
+  };
+  /** the compass direction of side `dir` of cell (x, y) of location id's shape (§8.5); on a sphere
+   *  (§8.10), every way from the north pole is south, and from the south pole north */
+  const compassOf = (id, x, y, dir) => {
+    const sh = shapeOf(id), up_ = inherit(id, "orientation")?.up, c = sh?.surface && sh.mapCell(x, y);
+    if (!c) return S.toCompass(dir, up_);
+    if (sh.surface.form === "sphere" && (c[1] === 0 || c[1] === sh.surface.height - 1)) return c[1] === 0 ? "s" : "n";
+    return S.toCompass(sh.surface.side(...c, dir), up_);
+  };
   /** the neighbours of an unbounded placed location: the unbounded locations placed on the same
    *  map (from 0.12 through groups), on the same level, sharing an edge with it. [{ id, edges: [{ x, y, dir }], directions }]:
    *  the shared edges in L's own cells and grid directions, and their compass directions (§13.2) */
@@ -211,6 +251,20 @@ export function readWorld(doc) {
     const L = get(id), sh = L?.type === "location" && L.origin && L.parent && !bounded(id) ? shapeOf(id) : null;
     if (!sh) return out;
     const up_ = inherit(id, "orientation")?.up;
+    if (sh.surface) {
+      const cells = cellsOn(mapOf(id), L.level ?? null), found = new Map();
+      for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) {
+        if (!sh.inside(x, y) || !sh.mapCell(x, y)) continue;
+        for (const d of sh.dirs) {
+          const c = sh.mapStep(x, y, d), o = c && cells.get(c.join());
+          if (!o || o === id || bounded(o)) continue;
+          if (!found.has(o)) found.set(o, []);
+          found.get(o).push({ x, y, dir: d });
+        }
+      }
+      for (const [o, edges] of found) out.push({ id: o, edges, directions: [...new Set(edges.map((e) => compassOf(L.id, e.x, e.y, e.dir)))] });
+      return out;
+    }
     for (const o of placedOn(mapOf(id))) {
       if (o.id === id || o.type !== "location" || o.template || !o.origin || (o.level ?? null) !== (L.level ?? null) || bounded(o.id)) continue;
       const osh = shapeOf(o.id);
@@ -313,6 +367,6 @@ export function readWorld(doc) {
   };
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels };
 }
