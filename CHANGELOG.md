@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 — 2026-12-20
+
+For OWF 0.14.
+
+- Hex maps that join up with themselves (SPEC §8.10). `surface(spec)` reads a location's `surface`, a cylinder or a sphere of hexagons and 12 pentagons: which cells exist (`cell`), which one is across a side (`step`), where each is in space (`position`). `cellsOf(surface)` lists a sphere's cells, and `layOn(shape, origin, surface)` lays a shape on such a map.
+- `readWorld(…).surfaceOf(id)`: the surface of a location's map, or null. Shapes, `neighbours`, `derive`, `direction`, `wallEdge` and `arrive` read across the joins; `compassOf(id, x, y, dir)` gives the compass direction of a side of a cell.
+
 ## 0.7.0 — 2026-12-16
 
 - `DMShape.grid(hex, shifted)`: the geometry of a square or hex grid without a shape (cell centres and corners, the ends of a side, a cell's neighbour, and `cellAt(x, y)`, the cell a point is in). A parsed shape's geometry is this grid's, with its own shifted rows, and it has `cellAt` too. The editor and viewer share it.

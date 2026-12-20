@@ -93,7 +93,8 @@
 
   // grid directions whose neighbour is not part of the location (its outer edges)
   function outward(shape, x, y) {
-    return shape.dirs.filter((d) => !shape.inside(...shape.step(x, y, d)));
+    // on a map that joins up (§8.10), a pentagon has no sixth side
+    return shape.dirs.filter((d) => !shape.inside(...shape.step(x, y, d)) && (!shape.mapStep || shape.mapStep(x, y, d)));
   }
 
   // quarter turns from north to the direction at the top of the drawing
@@ -128,6 +129,7 @@
   // `across` for derive(), when both rooms are placed on the same grid by their origins
   const acrossFn = (shape, origin, other, otherOrigin, otherGlyph) => (x, y, d) => {
     if (!otherGlyph) return false;
+    if (shape.mapStep && other.atMap) { const c = shape.mapStep(x, y, d); return !!c && other.atMap(...c) === otherGlyph; }
     const [nx, ny] = shape.step(x, y, d);
     return other.at(origin.x + nx - otherOrigin.x, origin.y + ny - otherOrigin.y) === otherGlyph;
   };

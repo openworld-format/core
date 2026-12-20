@@ -35,6 +35,7 @@ w.mapOf("greywood-3");                          // the place whose map it is dra
 w.arrive("greywood", "road-8");                 // the part of a group the party is in, coming from a place
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
+w.surfaceOf("world")?.step(0, 4, "left");       // on a cylinder or a sphere, the cell across a side (format 0.14)
 const plan = DMShape.parse("..D..\n.....");     // a text floor plan
 DMShape.derive(plan, { D: "front-door" }, "front-door", "n"); // { gridDir: "up", direction: "n", reason: null }
 
@@ -45,7 +46,7 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 ## Format versions
 
-Version 0.6 of this package follows OpenWorld Format 0.12. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12) follow the version the world declares.
+This package follows OpenWorld Format 0.14. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14) follow the version the world declares.
 
 ## License
 
