@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+For OWF 0.14.
+
+- Routes (SPEC §13.10, informative): `readWorld(…).route(from, to, traveller)` gives the quickest way between two places of a hex map, `{ map, level, from, to, cells, steps, cost, distance, days }`, or `null`. `traveller` is `{ pace: { size, unit }, slow, swim }`: the pace is optional (without it `days` is null), `slow` is 2 and `swim` false when not given. `cells` run from start to end with `x`, `y` as the map writes them and the `id` of the location holding each. A slow factor below 1 or not a number gives no route; a pace that is not above 0 is ignored. The map is the nearest one both places are on, and its grid measures the route.
+- `routeResult(from, to, traveller)` gives `{ route, reason }`, and `reason` says why there is none: `unknown`, `no-map`, `level`, `not-hex`, `no-cell`, `traveller`, `swim` (a swimmer would have a way) or `blocked`.
+- `routePlaces(map, level)` lists the places of a map level that can be an end, with the cell each one ends on: `[{ id, group, self, cells, x, y }]`.
+
 ## 0.8.0 — 2026-12-20
 
 For OWF 0.14.
