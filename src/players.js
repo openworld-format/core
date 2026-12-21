@@ -17,6 +17,8 @@ const DIRECTIONS = new Set(["n", "ne", "e", "se", "s", "sw", "w", "nw", "up", "d
 const SOURCES = new Set(["candle", "torch", "lamp", "lantern", "brazier", "fireplace", "campfire"]);
 const COINS = ["pp", "gp", "ep", "sp", "cp"];
 /** the contained types that can ever go out; every other type (event, encounter-table, unknown ones) never does */
+/** the natures SPEC §9.4 lists; any other value is free text, and stays out */
+const NATURES = new Set(["opening", "door", "gate", "stairs", "ladder", "trapdoor", "dumbwaiter", "lift", "shaft", "tunnel", "corridor", "street", "road", "path", "bridge", "window", "portal"]);
 const SENDABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
 
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -26,6 +28,55 @@ const finite = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v
 const idOf = (v) => (typeof v === "string" && ID.test(v) ? v : undefined);
 /** an object holding only the defined values, in the order given */
 const pack = (entries) => { const out = {}; for (const [k, v] of entries) if (v !== undefined) out[k] = v; return out; };
+
+// ---------- read-aloud (SPEC §4.2) ----------
+const QUOTE = /^ {0,3}>/;
+const unquote = (line) => line.replace(/^ {0,3}>[ ]?/, "");
+const MARK = /^\s*\[!([A-Za-z0-9_-]+)\]/;
+/** the kind of callout a line opens, at any depth of quoting (`> [!note]`, `> > [!read]`), or null */
+const deepMark = (line) => { const m = /^ {0,3}(?:>[ ]?)+\s*\[!([A-Za-z0-9_-]+)\]/.exec(line); return m ? m[1].toLowerCase() : null; };
+/**
+ * What of a description the players may read (SPEC §4.2). When it holds callouts `[!read]` (any case) at the first level
+ * of quoting, only those, in order, as quotes (a quote that has nested callouts of another kind loses them); otherwise
+ * the whole text without its callouts of any kind. A callout ends at the first line that is not quoted, so a lazy
+ * continuation line is left out of a read-aloud, and goes with the callout that it follows in the other case. When
+ * unsure: less is sent.
+ */
+export function readAloud(text, { callouts = false } = {}) {
+  const lines = String(text).replace(/\r/g, "").split("\n");
+  const reads = [];
+  let cur = null, skipNested = false;
+  for (const line of lines) {
+    if (!QUOTE.test(line)) { cur = null; skipNested = false; continue; }
+    const inner = unquote(line), m = MARK.exec(inner);
+    if (m) {
+      skipNested = false;
+      cur = m[1].toLowerCase() === "read" ? { lines: [inner.slice(m[0].length).trim() ? `[!read] ${inner.slice(m[0].length).trim()}` : "[!read]"] } : null;
+      if (cur) reads.push(cur);
+    } else if (cur) {
+      const nested = deepMark(inner);
+      if (nested !== null && nested !== "read") { skipNested = true; continue; }
+      if (skipNested && QUOTE.test(inner)) continue;
+      skipNested = false;
+      cur.lines.push(inner);
+    }
+  }
+  if (reads.length && !callouts) {
+    return reads.map((c) => {
+      const l = [...c.lines];
+      while (l.length > 1 && !l.at(-1).trim()) l.pop();
+      return l.map((x) => (x ? `> ${x}` : ">")).join("\n");
+    }).join("\n\n");
+  }
+  const out = [];
+  let cut = false;
+  for (const line of lines) {
+    if (!line.trim()) { cut = false; out.push(line); continue; }
+    if (deepMark(line) !== null) { cut = true; continue; }
+    if (!cut) out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 
 /** the location ids a journey's route went through, in order and without repeats, for a viewer to mark as
  *  visited. Takes what `routeResult(…)` gives (`{ route, reason }`) or a route; an empty list for no route. */
@@ -45,7 +96,17 @@ export function placesPassed(result) {
  *   that go out, never with anything else, and must give one id per input.
  * @returns { world, state, here }
  */
-export function playerView(doc, state, options = {}) {
+export function playerView(doc, state, options = {}) { return build(doc, state, options, false); }
+
+/**
+ * The authored ids of what goes out, by the very code that `playerView` runs, for the DM's screen to show what the
+ * players see without renaming: `{ places, visited, passages, things, ids }`, each a Set. `places` holds the known
+ * places and their bare ancestors, `visited` the known ones (visited, and `here`); `ids` is the union. The stand-ins
+ * have no authored id and are not in it.
+ */
+export function playersSee(doc, state, options = {}) { return build(doc, state, options, true); }
+
+function build(doc, state, options, idsOnly) {
   const opts = isObj(options) ? options : {};
   const rename0 = typeof opts.rename === "function" ? opts.rename : (id) => id;
   const st = isObj(state) ? state : {};
@@ -82,10 +143,13 @@ export function playerView(doc, state, options = {}) {
   const givenDoc = (o) => o.type === "clue" && get(o.parent)?.type === "document" && done(o.parent);
   /** the party has found, taken or been given it */
   const seen = (o) => found(o.id) || done(o.id) || (o.type === "trap" && flag(`${o.id}:disarmed`)) || givenDoc(o);
+  /** the DM's own word on a thing: `<id>:shown` true or false (anything else is no word) */
+  const shownOf = (o) => (SENDABLE.has(o.type) && Object.hasOwn(flags, `${o.id}:shown`) && typeof flags[`${o.id}:shown`] === "boolean" ? flags[`${o.id}:shown`] : undefined);
   const present = (o) => o.presence !== undefined && o.presence !== null && o.presence !== "";
   // visibility, and what each type needs before it goes out
   const gate = (o, ignoreDone) => {
-    if (o.visibility === "dm-only") return false;
+    if (o.visibility === "dm-only" || shownOf(o) === false) return false;
+    if (shownOf(o) === true) return o.type !== "mob" || ignoreDone || !done(o.id); // the DM's word; a defeated mob stays gone
     if ((o.visibility === "hidden" || present(o)) && !seen(o)) return false;
     switch (o.type) {
       case "mob": return ignoreDone || !done(o.id);
@@ -132,7 +196,7 @@ export function playerView(doc, state, options = {}) {
     let ok = SENDABLE.has(o.type) && gate(o, ignoreDone) && holder(o) !== null;
     // inside another thing (a pocket, a chest, a defeated band): it must itself have been found or taken
     const parent = get(o.parent);
-    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !seen(o)) ok = false;
+    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !seen(o) && shownOf(o) !== true) ok = false;
     busy.delete(key);
     known.set(key, ok);
     return ok;
@@ -144,6 +208,7 @@ export function playerView(doc, state, options = {}) {
   const things = all.filter((o) => SENDABLE.has(o.type) && isKnown(o, false));
   const sentPassage = new Set(passages.map((p) => p.id)), sentThing = new Set(things.map((o) => o.id));
   const outIds = new Set([...places.map((o) => o.id), ...sentPassage, ...sentThing]);
+  if (idsOnly) return { places: new Set(places.map((o) => o.id)), visited: new Set(K), passages: sentPassage, things: sentThing, ids: outIds };
   const outIdsInOrder = new Set(all.filter((o) => outIds.has(o.id)).map((o) => o.id));
   for (const id of outIdsInOrder) rn(id); // in the order of the world, whatever the order the code goes in
 
@@ -185,6 +250,8 @@ export function playerView(doc, state, options = {}) {
     });
     return t;
   };
+  const plain = (s) => (typeof s === "string" ? readAloud(s, { callouts: true }) || undefined : undefined);
+  const readAloudOf = (s) => (typeof s === "string" ? readAloud(s) || undefined : undefined);
   const texts = (list) => (Array.isArray(list) ? list.map(text).filter((x) => x !== undefined) : undefined);
 
   // ---------- shapes ----------
@@ -249,7 +316,7 @@ export function playerView(doc, state, options = {}) {
     const shape = typeof o.shape === "string" ? cleanShape(o.shape, legend, terrain) : undefined;
     const origin = isObj(o.origin) && nat(o.origin.x) !== undefined && nat(o.origin.y) !== undefined ? { x: o.origin.x, y: o.origin.y } : undefined;
     return pack([["id", rn(o.id)], ["type", "location"], ["name", secret ? undefined : text(o.name)], ["parent", parent],
-      ["description", secret ? undefined : text(o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
+      ["description", secret ? undefined : text(readAloudOf(o.description))], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
       ["site", SITES.has(o.site) ? o.site : undefined], ...frame, ["shape", shape],
       ["legend", shape !== undefined && Object.keys(legend).length ? legend : undefined],
       ["terrain", shape !== undefined && Object.keys(terrain).length ? terrain : undefined],
@@ -261,9 +328,7 @@ export function playerView(doc, state, options = {}) {
   const sideOut = (p, end) => {
     if (!K.has(p[end])) return undefined; // the other end is not known: nothing of its side
     const direction = rd.direction(rd.get(p.id), end);
-    const side = p[`side_${end}`], ok = visibleFrom(p, end);
-    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined],
-      ["label", ok && isObj(side) ? text(side.label) : undefined], ["description", ok && isObj(side) ? text(side.description) : undefined]]);
+    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined]]);
     return Object.keys(out).length ? out : undefined;
   };
   const closureOf = (p) => {
@@ -279,12 +344,10 @@ export function playerView(doc, state, options = {}) {
       if (K.has(o.id) || bare.has(o.id)) outObjects.push(placeOut(o));
     } else if (o.type === "passage") {
       if (!sentPassage.has(o.id)) continue;
-      const both = K.has(o.a) && K.has(o.b);
-      const everHidden = o.visibility === "hidden" || o.side_a?.visibility === "hidden" || o.side_b?.visibility === "hidden";
       const slot = { id: rn(o.id) };
       const ends = {};
       for (const e of ["a", "b"]) ends[e] = K.has(o[e]) ? rn(o[e]) : null;
-      outObjects.push({ slot, p: o, ends, both, everHidden });
+      outObjects.push({ slot, p: o, ends });
     } else if (sentThing.has(o.id)) {
       outObjects.push({ thing: o });
     }
@@ -321,13 +384,14 @@ export function playerView(doc, state, options = {}) {
   const thingOut = (o) => {
     const parent = holder(o);
     const base = [["id", rn(o.id)], ["type", o.type], ["name", text(o.name)], ["parent", rn(parent)]];
-    const desc = ["description", text(o.description)];
+    const desc = ["description", text(readAloudOf(o.description))];
     switch (o.type) {
-      case "npc": case "mob": return pack([...base, desc]);
+      case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)]]);
+      case "npc": return pack([...base, desc]);
       case "loot": return pack([...base, desc, ["container", text(o.container)],
         ["items", done(o.id) ? itemsOut(o.items) : undefined], ["coins", done(o.id) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)]]);
-      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", text(o.text)]]);
-      case "clue": return pack([...base, ["content", text(o.content)],
+      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? text(plain(o.text)) : undefined]]);
+      case "clue": return pack([...base, ["content", text(plain(o.content))],
         ["targets", Array.isArray(o.targets) ? o.targets.filter(knownTarget).map(rn) : undefined]]);
       case "trap": return pack([...base, desc]);
       case "fixture": return pack([...base, desc, ["light", lightOut(o.light)]]);
@@ -336,13 +400,12 @@ export function playerView(doc, state, options = {}) {
           .map((x) => pack([["name", text(x.name)], ["price", text(x.price)]])) : undefined], ["hours", text(o.hours)]]);
     }
   };
-  const passageFull = ({ slot, p, ends, both, everHidden }) => {
+  const passageFull = ({ slot, p, ends }) => {
     const side = (e) => sideOut(p, e);
     const sides = [["side_a", side("a")], ["side_b", side("b")]];
-    return pack([["id", slot.id], ["type", "passage"], ["name", both && !everHidden ? text(p.name) : undefined],
+    return pack([["id", slot.id], ["type", "passage"],
       ["a", ends.a ?? stubId.get(`${p.id}\na`)], ["b", ends.b ?? stubId.get(`${p.id}\nb`)],
-      ["description", text(p.description)], ["nature", str(p.nature)], ["closure", closureOf(p)],
-      ["length", both ? text(p.length) : undefined], ...sides]);
+      ["nature", NATURES.has(p.nature) ? p.nature : undefined], ["closure", closureOf(p)], ...sides]);
   };
   const finalObjects = outObjects.map((x) => (x.p ? passageFull(x) : x.thing ? thingOut(x.thing) : x));
   for (const x of outObjects) if (x.p) for (const e of ["a", "b"]) if (x.ends[e] === null)

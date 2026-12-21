@@ -5,6 +5,9 @@
 No change to the format.
 
 - `playerView(doc, state, { here, rename })`: what the players may see of a world, and the play state cut the same way, `{ world, state, here }`. Built by allowlist, pure and deterministic; places the party has not visited, secrets not yet found, creatures' statistics, notes, checks and everything unknown leave no trace. Passages to unknown places end in one opaque stand-in per side, `{ id, type: "location", parent, unknown: true }`, which `readWorld` accepts: `isUnknown(id)` tells it, and `placesIn`, so entry rooms and `arrive`, skip it. See the README.
+- `playerView` sends no word of a passage's author (name, description, side label and description, `length`; `nature` only from the spec's list), and no name or description of a mob. Of a description it sends only the `[!read]` callouts, or the text without callouts when there are none: `readAloud(text)`.
+- Play state `<id>:shown` (the DM's own word on a thing): `false` keeps it out with what is in it, `true` sends it as an ordinary one though `hidden`, `presence`, its container or its type would keep it out. Not in the players' state.
+- `playersSee(doc, state, options)`: the authored ids that go out, for the DM's screen, from the same code as `playerView`.
 - `placesPassed(routeResult)`: the location ids a journey's route went through.
 - Both are exported by `openworld-core`.
 

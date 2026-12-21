@@ -1,7 +1,7 @@
 // The player view, rule by rule, on small worlds worked out by hand; then Brackenford and Morgansfort walked at random.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { playerView, placesPassed, readWorld, DMShape } from "../src/index.js";
+import { playerView, playersSee, readAloud, placesPassed, readWorld, DMShape } from "../src/index.js";
 import { rng, clone, example, specExample } from "./players-gen.js";
 import { farm } from "./players-fixture.js";
 import { opaque, deepFreeze } from "./players-util.js";
@@ -20,8 +20,8 @@ test("a kitchen with a locked door to an unexplored hall, a secret door and a hi
         { id: "house", type: "location", name: "Farmhouse", parent: "farm", access: "passages" },
         { id: "kitchen", type: "location", name: "Kitchen", parent: "house", description: "A warm kitchen.", conditions: ["smoky"],
           shape: ".....\nD.L..\n.....", legend: { D: "kitchen-hall", L: "lamp" }, origin: { x: 5, y: 0 } },
-        // the locked door: closed, no lock, no key; the other end is a stand-in with no name and no shape; the hall's name is not there
-        { id: "kitchen-hall", type: "passage", a: "kitchen", b: "kitchen-hall-b", description: "A heavy oak door.", nature: "door", closure: "closed", side_a: { direction: "w", label: "west wall" } },
+        // the locked door: closed, no lock, no key, no words of the author's; the other end is a stand-in with no name and no shape
+        { id: "kitchen-hall", type: "passage", a: "kitchen", b: "kitchen-hall-b", nature: "door", closure: "closed", side_a: { direction: "w" } },
         { id: "lamp", type: "fixture", name: "Oil lamp", parent: "kitchen", description: "A lamp.", light: { source: "lamp", lit: false } },
         { id: "cook", type: "npc", name: "Mabel", parent: "kitchen", description: "The cook." },
         { id: "kitchen-hall-b", type: "location", parent: "farm", unknown: true },
@@ -45,8 +45,7 @@ test("finding the chest, the door and the key places them; taking the chest give
   assert.deepEqual(o.get("chest").coins, { gp: 500 });
   // the secret door found from the kitchen: drawn, with what the side says now, the other end a stand-in
   o = objectsOf(s({ "kitchen-vault:a:found": true }));
-  assert.deepEqual(o.get("kitchen-vault"), { id: "kitchen-vault", type: "passage", a: "kitchen", b: "kitchen-vault-b", description: "A door behind the dresser.", nature: "door", closure: "closed",
-    side_a: { direction: "e", description: "The dresser swings aside." } });
+  assert.deepEqual(o.get("kitchen-vault"), { id: "kitchen-vault", type: "passage", a: "kitchen", b: "kitchen-vault-b", nature: "door", closure: "closed", side_a: { direction: "e" } });
   assert.equal(o.get("kitchen").shape, ".....\nD.L.S\n.....");
   assert.ok(!o.get("kitchen-vault").name, "its name says too much");
   // opened and found: the DM's word about the door
@@ -58,7 +57,8 @@ test("once the hall is visited the stand-in gives way to the place, and both end
   const v = playerView(farm(), { visited: ["kitchen", "hall"], flags: {} }, { here: "hall" });
   const o = objectsOf(v);
   assert.equal(o.get("kitchen-hall").b, "hall");
-  assert.equal(o.get("kitchen-hall").name, "Door to the Great Hall");
+  assert.equal(o.get("kitchen-hall").name, undefined, "a passage has no words of its own");
+  assert.equal(o.get("kitchen-hall").description, undefined);
   assert.ok(!o.has("kitchen-hall-b"));
   assert.equal(o.get("hall").name, "The Great Hall");
   assert.equal(o.get("hall").legend.D, "kitchen-hall");
@@ -120,7 +120,7 @@ test("a mob, defeated, is gone, and what it carried and was taken is where it wa
   const view = (flags) => objectsOf(playerView(doc, { visited: ["r"], flags }, { here: "r" }));
   let o = view({});
   assert.deepEqual([...o.keys()], ["r", "band"], "the band is there; what it carries, a trap nobody found: not");
-  assert.deepEqual(o.get("band"), { id: "band", type: "mob", name: "Bandits", parent: "r" });
+  assert.deepEqual(o.get("band"), { id: "band", type: "mob", parent: "r" }, "a mob has no name and no description");
   o = view({ "band:done": true });
   assert.deepEqual([...o.keys()], ["r"], "defeated, nothing is said of it, nor of what it carried that nobody took");
   o = view({ "band:done": true, "purse:done": true, "letter:found": true });
@@ -319,3 +319,89 @@ test("brackenford: the output holds nothing in any attribute that the schema doe
 
 import { readFileSync } from "node:fs";
 function readFileSync0() { return readFileSync(new URL("./fixtures/world.schema.json", import.meta.url)); }
+
+test("passages: nature only from the spec's list; no words of the author's", () => {
+  const doc = { format: "openworld", version: "0.15", world: { title: "t" }, objects: [
+    { id: "a", type: "location", name: "A", shape: ".D.", legend: { D: "p" } },
+    { id: "b", type: "location", name: "B" },
+    { id: "p", type: "passage", a: "a", b: "b", name: "Secret way", description: "It opens to the right knock", length: "an hour", nature: "gate", closure: "barred", side_a: { direction: "n", label: "behind the tapestry", description: "d" } },
+    { id: "q", type: "passage", a: "a", b: "b", nature: "the tunnel to the left, where the females flee", side_a: { direction: "s" } },
+  ] };
+  const o = objectsOf(playerView(doc, { visited: ["a"], flags: {} }, { here: "a" }));
+  assert.deepEqual(o.get("p"), { id: "p", type: "passage", a: "a", b: "p-b", nature: "gate", closure: "closed", side_a: { direction: "n" } });
+  assert.deepEqual(o.get("q"), { id: "q", type: "passage", a: "a", b: "q-b", closure: "open", side_a: { direction: "s" } });
+});
+
+test("read-aloud: only the [!read] callouts when there are some, else the text without callouts", () => {
+  const ra = (t, o) => readAloud(t, o);
+  assert.equal(ra("Plain text."), "Plain text.");
+  assert.equal(ra("Intro\n\n> [!read]\n> You see a hall.\n> Cold.\n\nDM: trap!"), "> [!read]\n> You see a hall.\n> Cold.");
+  assert.equal(ra("x\n>[!READ]\n>no space\n\ny\n\n> [!Read] Title\n> second"), ">[!read]".replace(">", "> ") + "\n> no space\n\n> [!read] Title\n> second");
+  assert.equal(ra("> [!note]\n> secret\n> [!read]\n> shown\n> [!warning]\n> no"), "> [!read]\n> shown", "several callouts in a row of one quote");
+  assert.equal(ra("> [!read]\n> a\n> > [!dm]\n> > nested secret\n> b"), "> [!read]\n> a\n> b", "a nested callout of another kind goes");
+  assert.equal(ra("> [!read]\n> a\n> > plain nested\nlazy line\n\nafter"), "> [!read]\n> a\n> > plain nested", "a lazy line is not part of it");
+  assert.equal(ra("Before\n> [!note]\n> secret\nlazy secret\n\nAfter"), "Before\n\nAfter");
+  assert.equal(ra("A\n> plain quote\n> [!warning]\n> w\n\n> [!dm]\n> d\n\nZ"), "A\n> plain quote\n\nZ");
+  assert.equal(ra("> [!read]\n> shown\n\n> [!read]\n> also"), "> [!read]\n> shown\n\n> [!read]\n> also");
+  assert.equal(ra("text\n> > [!read]\n> > nested read\nmore"), "text", "a read-aloud inside another quote is not one: less is sent");
+  assert.equal(ra("    > [!read]\n    > code"), "> [!read]\n    > code", "(four spaces make code, not a callout: sent as the text it is)");
+  // through playerView, for every object that sends a description
+  const doc = { format: "openworld", version: "0.15", world: { title: "t" }, objects: [
+    { id: "r", type: "location", name: "R", description: "DM: a lich lives here.\n\n> [!read]\n> A dusty room." },
+    { id: "n", type: "npc", parent: "r", name: "N", description: "Secret agent.\n> [!note]\n> n" },
+    { id: "c", type: "clue", parent: "r", name: "C", content: "Look.\n\n> [!dm]\n> hidden", visibility: "visible" },
+  ] };
+  const o = objectsOf(playerView(doc, { visited: ["r"], flags: { "c:found": true } }, { here: "r" }));
+  assert.equal(o.get("r").description, "> [!read]\n> A dusty room.");
+  assert.equal(o.get("n").description, "Secret agent.");
+  assert.equal(o.get("c").content, "Look.");
+});
+
+test("shown: the DM's word, hand-worked", () => {
+  const doc = { format: "openworld", version: "0.15", world: { title: "t" }, objects: [
+    { id: "r", type: "location", name: "R" },
+    { id: "far", type: "location", name: "Far" },
+    { id: "ghost", type: "npc", parent: "r", name: "Ghost", presence: "at night", visibility: "hidden" },
+    { id: "ring", type: "loot", parent: "ghost", name: "Ring", items: [{ name: "Ring of X" }] },
+    { id: "chest", type: "fixture", parent: "r", name: "Chest", visibility: "hidden" },
+    { id: "coin", type: "loot", parent: "chest", name: "Coin", items: [{ name: "Coin" }] },
+    { id: "letter", type: "document", parent: "r", name: "Letter", form: "letter", text: "Dear" },
+    { id: "rune", type: "clue", parent: "r", name: "Rune", content: "It reads east" },
+    { id: "plate", type: "trap", parent: "r", name: "Plate", trigger: "step" },
+    { id: "idol", type: "fixture", parent: "r", name: "Idol", visibility: "dm-only" },
+    { id: "bell", type: "event", parent: "r", trigger: "x" },
+    { id: "lurker", type: "npc", parent: "far", name: "Lurker" },
+    { id: "gate", type: "passage", a: "r", b: "far", nature: "door", visibility: "hidden" },
+  ] };
+  const go = (flags) => playerView(doc, { visited: ["r"], flags }, { here: "r" });
+  const yes = { "ghost:shown": true, "chest:shown": true, "letter:shown": true, "rune:shown": true, "plate:shown": true, "idol:shown": true, "bell:shown": true, "lurker:shown": true, "gate:shown": true, "ring:shown": true };
+  const v = go(yes);
+  assert.deepEqual(ids(v), ["r", "ghost", "ring", "chest", "letter", "rune", "plate"], "dm-only, events, a passage and a place elsewhere stay out");
+  const o = objectsOf(v);
+  assert.equal(o.get("letter").text, undefined, "what :done unlocks stays locked");
+  assert.equal(o.get("ring").items, undefined);
+  assert.equal(o.get("rune").content, "It reads east");
+  assert.equal(o.get("ring").parent, "ghost");
+  assert.ok(!JSON.stringify(v).includes("shown"));
+  assert.equal(objectsOf(go({ ...yes, "letter:done": true })).get("letter").text, "Dear");
+  // false: out, and so what is inside; a child shown inside a thing that is out stays out
+  const no = go({ ...yes, "ghost:shown": false });
+  assert.deepEqual(ids(no), ["r", "chest", "letter", "rune", "plate"]);
+  assert.deepEqual(ids(go({ "coin:shown": true })), ["r"], "its holder must be known");
+  assert.deepEqual(ids(go({ "coin:shown": true, "chest:shown": true })), ["r", "chest", "coin"]);
+  assert.deepEqual(ids(go({ "ghost:shown": false, "ghost:found": true, "ring:found": true, "ring:done": true })), ["r"], "false wins over found, and takes what is inside");
+  assert.deepEqual(ids(go({ "gate:shown": "yes", "ghost:shown": 1 })), ["r"], "only true and false are a word");
+});
+
+test("playersSee gives the authored ids that go out, as playerView does", () => {
+  const state = { visited: ["kitchen"], flags: { "chest:found": true, "kitchen-vault:a:found": true } };
+  const see = playersSee(farm(), state, { here: "kitchen" });
+  assert.deepEqual([...see.places], ["farm", "house", "kitchen"]);
+  assert.deepEqual([...see.visited], ["kitchen"]);
+  assert.deepEqual([...see.passages], ["kitchen-hall", "kitchen-vault"]);
+  assert.deepEqual([...see.things], ["chest", "lamp", "cook"]);
+  assert.equal(see.ids.size, 8);
+  const v = playerView(farm(), state, { here: "kitchen", rename: opaque });
+  assert.deepEqual(new Set(v.world.objects.filter((o) => !o.unknown).map((o) => o.id)), new Set([...see.ids].map(opaque)));
+  assert.equal(playersSee(farm(), {}, {}).ids.size, 0);
+});

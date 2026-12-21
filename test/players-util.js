@@ -27,6 +27,7 @@ export function randomState(g, r, { rooms = 0.5, flags = 0.4 } = {}) {
       if (r.chance(flags / 4)) f[`${o.id}:found`] = true;
       continue;
     }
+    if (r.chance(0.12)) f[`${o.id}:shown`] = r.chance(0.5);
     if (r.chance(flags / 2)) f[`${o.id}:found`] = true;
     if (r.chance(flags / 2)) f[`${o.id}:done`] = true;
     if (o.type === "trap" && r.chance(flags / 2)) f[`${o.id}:disarmed`] = true;
@@ -60,18 +61,21 @@ export function oracle(doc, state, here) {
     if ((p.visibility === "hidden" || p.presence) && !(f(`${p.id}:found`) || f(`${p.id}:done`))) return false;
     return ["a", "b"].some((e) => K.has(p[e]) && sideVisible(p, e));
   };
+  const shown = (o) => (typeof state.flags[`${o.id}:shown`] === "boolean" ? state.flags[`${o.id}:shown`] : undefined);
   const thing = (o, ignoreDone = false) => {
-    if (!THINGS.has(o.type) || o.visibility === "dm-only") return false;
-    const s = seen(o);
-    if ((o.visibility === "hidden" || o.presence) && !s) return false;
+    if (!THINGS.has(o.type) || o.visibility === "dm-only" || shown(o) === false) return false;
+    const s = seen(o), word = shown(o) === true;
     if (o.type === "mob" && !ignoreDone && f(`${o.id}:done`)) return false;
-    if (o.type === "document" && !f(`${o.id}:done`)) return false;
-    if ((o.type === "clue" || o.type === "trap") && !s) return false;
+    if (!word) {
+      if ((o.visibility === "hidden" || o.presence) && !s) return false;
+      if (o.type === "document" && !f(`${o.id}:done`)) return false;
+      if ((o.type === "clue" || o.type === "trap") && !s) return false;
+    }
     const p = by.get(o.parent);
     if (!p || p.template) return false;
     if (p.type === "location") return K.has(p.id);
     if (p.type === "passage") return passage(p);
-    if (!s) return false;
+    if (!s && !word) return false;
     if (p.type === "mob" && f(`${p.id}:done`)) return thing(p, true);
     return thing(p);
   };
@@ -93,8 +97,9 @@ export const decide = (path) => {
   if (type === "loot" && (head === "items" || head === "coins")) return rest[1] === "name" || head === "coins" ? "done" : "never";
   if (type === "service" && head === "offers") return ["name", "price"].includes(rest[1]) ? "out" : "never";
   if (type === "location") return ["name", "description", "conditions", "levels"].includes(head) ? "cond" : "never";
-  if (type === "passage") return ["name", "length", "side"].includes(head) ? "cond" : head === "description" ? "out" : "never";
-  if (type === "mob" && head === "count") return "never";
+  if (type === "passage") return "never";
+  if (type === "mob" && ["name", "description", "count"].includes(head)) return "never";
+  if (type === "document" && head === "text") return "done";
   return "out";
 };
 
@@ -214,7 +219,10 @@ export function mutate(kind, g, doc0, state0, here, r) {
     case "junk-state": {
       for (const x of hidden) { state.flags[`${x.id}:found`] = false; state.flags[`${x.id}:lit`] = true; }
       for (const x of secretThings) if (x.type === "clue" || x.type === "loot") state.flags[`${x.id}:disarmed`] = true;
-      state.flags["nothing:found"] = true; state.flags["__proto__:done"] = true; state.flags["x:seq:3"] = true; state.flags.leftover = 0.9;
+      // (not a defeated mob that carried what was taken: that is known)
+      const loose = (v) => [...descendants(v.id)].every((id) => !o.thing(objs.find((y) => y.id === id)));
+      for (const x of secretThings) if (loose(x)) state.flags[`${x.id}:shown`] = false;
+      state.flags["nothing:found"] = true; state.flags["nothing:shown"] = true; state.flags["__proto__:done"] = true; state.flags["x:seq:3"] = true; state.flags.leftover = 0.9;
       state.visited = [...state.visited, "nowhere", "new", ...(secretThings[0] ? [secretThings[0].id] : [])]; // not places
       return { doc, state };
     }

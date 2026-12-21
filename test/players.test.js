@@ -19,9 +19,9 @@ const WORLDS = [[1, false], [2, true], [3, false], [4, true], [5, false], [6, tr
 /** what each type does with each attribute of the schema: "out" (sent, when the thing is), "never", "cond" (sent under a
  *  condition the rules state), "shape" (structure, sent for places the party knows) */
 const DECISIONS = {
-  base: { id: "out", type: "out", name: "out", parent: "out", description: "out", notes: "never", tags: "never", visibility: "never", discovery: "never", presence: "never", where: "never", template: "never", from: "never", ext: "never" },
+  base: { id: "out", type: "out", name: "cond", parent: "out", description: "cond", notes: "never", tags: "never", visibility: "never", discovery: "never", presence: "never", where: "never", template: "never", from: "never", ext: "never" },
   location: { access: "shape", bounded: "shape", conditions: "out", entry: "never", footprint: "shape", grid: "shape", ground: "shape", group: "shape", legend: "shape", level: "shape", levels: "shape", light: "shape", orientation: "shape", origin: "shape", shape: "shape", site: "shape", surface: "shape", terrain: "shape" },
-  passage: { a: "out", b: "out", closure: "cond", flow: "never", key: "never", length: "cond", lock: "never", nature: "out", side_a: "cond", side_b: "cond" },
+  passage: { a: "out", b: "out", closure: "cond", flow: "never", key: "never", length: "never", lock: "never", nature: "cond", side_a: "cond", side_b: "cond" },
   mob: { behavior: "never", creatures: "never" },
   loot: { coins: "cond", container: "out", items: "cond", light: "out" },
   clue: { content: "out", targets: "cond" },
@@ -36,7 +36,7 @@ const DECISIONS = {
 const NESTED = {
   "world-info": { title: "out", system: "never", description: "never", grid: "out", orientation: "out", kinds: "cond" },
   kind: { name: "out", moves: "out", color: "out", description: "out", notes: "never" },
-  side: { direction: "out", label: "cond", description: "cond", visibility: "never", discovery: "never", revealed_by: "never" },
+  side: { direction: "cond", label: "never", description: "never", visibility: "never", discovery: "never", revealed_by: "never" },
   creature: { name: "never", count: "never", catalog: "never", ext: "never" },
   item: { name: "cond", quantity: "cond", catalog: "never", rarity: "never", value: "never", notes: "never", ext: "never" },
   "light-source": { source: "out", bright: "out", dim: "out", unit: "out", lit: "out", fixed: "out" },
@@ -89,6 +89,7 @@ test("canary: no marker of what is unknown comes out, and the expected ones do, 
       for (const rename of [opaque, (id) => id]) {
         const v = playerView(g.doc, s.state, { here: s.here, rename });
         const text = JSON.stringify(v);
+        assert.ok(!text.includes(":shown"), "the DM's word is not the players'");
         const opaqueRun = rename === opaque;
         const inText = new Set(text.match(/zq\d+zk?/g)), numsInText = new Set((text.match(/(?<![0-9])7\d{5}(?![0-9])/g) || []).map(Number));
         // the ids: none of the authored ones when they are renamed; none of an unknown thing's otherwise
@@ -114,7 +115,7 @@ test("canary: no marker of what is unknown comes out, and the expected ones do, 
             else if (path === "location.conditions") assert.equal(present, o.K.has(id), `the conditions of ${id}`);
             continue;
           }
-          if (obj.type === "passage") { if (path === "passage.description") assert.ok(present, `${path} of ${id}`); continue; }
+          if (obj.type === "passage") continue;
           if (d === "done") { if (o.by.get(id) && s.state.flags[`${id}:done`]) assert.ok(present, `${path} of ${id}, taken`); else assert.ok(!present, `${path} of ${id}, not taken`); continue; }
           if (d === "out") { assert.ok(present, `${path} of ${id} should have come out`); sentThings++; }
         }
@@ -216,7 +217,7 @@ test("growing: finding more never changes or removes what was sent, but for a de
     for (let round = 0; round < 15 * MORE; round++) {
       let s = randomState(g, r, { rooms: 0.15, flags: 0.05 });
       delete s.state.flags.leftover;
-      for (const k of Object.keys(s.state.flags)) if (k.endsWith(":open") || k.endsWith(":lit")) delete s.state.flags[k];
+      for (const k of Object.keys(s.state.flags)) if (k.endsWith(":open") || k.endsWith(":lit") || k.endsWith(":shown")) delete s.state.flags[k];
       let old = playerView(g.doc, s.state, { here: s.here, rename: opaque });
       for (let step = 0; step < 6; step++) {
         const next = clone(s);
@@ -276,4 +277,69 @@ test("rename is called with the ids that go out and the level keys, nothing else
   for (const x of g.doc.objects) if (!o.K.has(x.id) && !o.bare.has(x.id) && !(x.type === "passage" ? o.passage(x) : o.thing(x))) assert.ok(!calls.includes(x.id), `${x.id} is unknown but was given to rename`);
   assert.throws(() => playerView(g.doc, s.state, { here: s.here, rename: () => "same" }), /one id to two/);
   assert.throws(() => playerView(g.doc, s.state, { here: s.here, rename: () => "" }), /did not give an id/);
+});
+
+// ---------- the DM's word: <id>:shown ----------
+
+const SHOWABLE = new Set(["npc", "mob", "loot", "document", "clue", "trap", "fixture", "service"]);
+const descendantsOf = (doc, id) => { const out = new Set([id]); let grown = true; while (grown) { grown = false; for (const x of doc.objects) if (x.parent && out.has(x.parent) && !out.has(x.id)) { out.add(x.id); grown = true; } } return out; };
+
+test("shown: false keeps a thing out, with what is in it, byte for byte as if it did not exist", () => {
+  let tried = 0;
+  for (const [seed, hex] of WORLDS) {
+    const g = genWorld(seed + 120, { hex });
+    const r = rng(seed * 31);
+    for (let round = 0; round < 20 * MORE; round++) {
+      const s = randomState(g, r, { rooms: 0.6, flags: 0.6 });
+      for (const k of Object.keys(s.state.flags)) if (k.endsWith(":shown")) delete s.state.flags[k];
+      const o = oracle(g.doc, s.state, s.here);
+      const sent = g.doc.objects.filter((x) => SHOWABLE.has(x.type) && o.thing(x));
+      for (const t of r.shuffle(sent).slice(0, 4)) {
+        const gone = descendantsOf(g.doc, t.id);
+        const without = { ...g.doc, objects: g.doc.objects.filter((x) => !gone.has(x.id)) };
+        const flagged = clone(s.state);
+        flagged.flags[`${t.id}:shown`] = false;
+        for (const rename of [opaque, (id) => id]) {
+          const a = JSON.stringify(playerView(g.doc, flagged, { here: s.here, rename })), b = JSON.stringify(playerView(without, s.state, { here: s.here, rename }));
+          if (a !== b) assert.fail(`${t.type} ${t.id}: ${diffPath(JSON.parse(b), JSON.parse(a))}`);
+        }
+        tried++;
+      }
+    }
+  }
+  assert.ok(tried > 200, `${tried} things`);
+});
+
+test("shown: true sends a thing that the rules would keep out, as an ordinary one, and never a dm-only one", () => {
+  let tried = 0;
+  for (const [seed, hex] of WORLDS) {
+    const g = genWorld(seed + 140, { hex });
+    const r = rng(seed * 37);
+    for (let round = 0; round < 20 * MORE; round++) {
+      const s = randomState(g, r, { rooms: 0.7, flags: 0.1 });
+      for (const k of Object.keys(s.state.flags)) if (k.endsWith(":shown")) delete s.state.flags[k];
+      const o = oracle(g.doc, s.state, s.here);
+      const keptOut = g.doc.objects.filter((x) => ["npc", "fixture", "loot", "service", "mob"].includes(x.type) && o.K.has(x.parent) && !o.thing(x) && x.visibility !== "dm-only"
+        && !s.state.flags[`${x.id}:done`] && !s.state.flags[`${x.id}:found`]);
+      for (const t of r.shuffle(keptOut).slice(0, 4)) {
+        const shown = clone(s.state);
+        shown.flags[`${t.id}:shown`] = true;
+        const ordinary = clone(g.doc);
+        const copy = ordinary.objects.find((x) => x.id === t.id);
+        delete copy.visibility; delete copy.presence;
+        for (const rename of [opaque, (id) => id]) {
+          const a = JSON.stringify(playerView(g.doc, shown, { here: s.here, rename })), b = JSON.stringify(playerView(ordinary, s.state, { here: s.here, rename }));
+          if (a !== b) assert.fail(`${t.type} ${t.id}: ${diffPath(JSON.parse(b), JSON.parse(a))}`);
+        }
+        assert.ok(JSON.stringify(playerView(g.doc, shown, { here: s.here })).includes(`"${t.id}"`), `${t.id} shown`);
+        tried++;
+      }
+      // dm-only: never, and an event or a table is not for the DM's word
+      const everything = clone(s.state);
+      for (const x of g.doc.objects) everything.flags[`${x.id}:shown`] = true;
+      const text = JSON.stringify(playerView(g.doc, everything, { here: s.here }));
+      for (const t of g.doc.objects.filter((x) => (x.visibility === "dm-only" && x.type !== "location") || x.type === "event" || x.type === "encounter-table")) assert.ok(!text.includes(`"id":"${t.id}"`), `${t.id} shown`);
+    }
+  }
+  assert.ok(tried > 150, `${tried} things`);
 });
