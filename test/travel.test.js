@@ -56,9 +56,12 @@ test("8 hours on a table of 4 hours are exactly 2 rolls, even built of ten steps
   assert.deepEqual(ten.rolls.map((x) => x.step), [5, 10]);
   assert.equal(ten.leftover, 0);
   assert.equal(ten.rolls[1].hour, 8);
-  for (const days of [0.1, 0.7 / 8, 0.3 / 8, 1 / 30]) { // other sums that fall short by a rounding error
-    const n = Math.round(8 / (days * 8)), r = w.encounterRolls(walk(n, days), { hoursADay: 8 });
-    assert.ok(r.rolls.length >= 1 && r.leftover >= 0 && r.leftover < 1, `days ${days}`);
+  for (const n of [3, 7, 10, 30, 70]) { // other sums of 8 hours, that may fall short of the second roll by a rounding error
+    const r = w.encounterRolls(walk(n, 1 / n), { hoursADay: 8 });
+    assert.equal(r.rolls.length, 2, `${n} steps`);
+    assert.equal(r.total, 2);
+    assert.equal(r.leftover, 0, `${n} steps`);
+    assert.equal(r.hours, 8);
   }
 });
 
@@ -132,7 +135,7 @@ test("travel belongs to format 0.15", () => {
   assert.equal(w.travelTable("a"), null);
 });
 
-test("a table with a bad `hours` adds nothing and does not hide the one above", () => {
+test("a table with a bad `hours` adds nothing, and it is still the one that counts: the table above stays hidden", () => {
   const w = world([loc("a"), table("bad", "a", { hours: 0 }), table("up", "m", { hours: 4 })]);
   assert.equal(w.travelTable("a").id, "bad", "it is the first with travel");
   assert.deepEqual(w.encounterRolls(walk(4, 0.25, "a"), { hoursADay: 8 }).rolls, []);
@@ -256,4 +259,19 @@ test("the rolls of a real journey, played with a die", () => {
   assert.deepEqual(r.map((x) => x.happens), [true, true, true]);
   assert.equal(r[0].chance.roll, 1);
   assert.equal(r[1].chance, null);
+});
+
+test("a tiny `hours` makes no loop of the size of the count", () => {
+  for (const hours of [1e-12, 1e-300, Number.MIN_VALUE]) {
+    const w = world([table("t", "m", { hours })]);
+    const r = w.encounterRolls(walk(3, 1), { hoursADay: 8 });
+    assert.equal(r.rolls.length, MAX_ENCOUNTER_ROLLS, String(hours));
+    assert.equal(r.capped, true);
+    assert.ok(Number.isSafeInteger(r.total) && r.total > 1000, `total ${r.total}`);
+    assert.ok(r.leftover >= 0 && r.leftover < 1, `leftover ${r.leftover}`);
+    assert.equal(r.hours, 24);
+    assert.ok(r.rolls.every((x, i) => i === 0 || x.hour >= r.rolls[i - 1].hour));
+  }
+  const some = world([table("t", "m", { hours: 1e-12 })]).encounterRolls(walk(1, 1e-13), { hoursADay: 8 }); // 8e-13 hours: no whole roll
+  assert.deepEqual([some.rolls.length, some.total, some.capped], [0, 0, false]);
 });

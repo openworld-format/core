@@ -84,15 +84,16 @@ export function rollsAlong(route, { hoursADay, leftover } = {}, tableOf) {
   for (let step = 1; step < cells.length; step++) { // the cell the route starts on costs nothing and adds nothing
     const spent = cells[step].days * hoursADay;
     const table = tableOf(cells[step].id), hours = travelHours(table);
-    const add = hours ? spent / hours : 0;
-    if (add > 0 && Number.isFinite(add)) {
+    let add = hours ? spent / hours : 0;
+    if (add > 0) {
+      if (!Number.isFinite(add) || add > Number.MAX_SAFE_INTEGER) add = Number.MAX_SAFE_INTEGER; // beyond this a fraction of a roll is lost anyway
       const before = progress;
       progress += add;
-      // the rolls that fall in this step; the first when the progress reaches 1, then each time one more
+      // the rolls that fall in this step, counted, not walked: the first when the progress reaches 1, then each time one more.
+      // Only the room left in the list is looped over; `progress - n` is exact (a whole number taken from a float).
       const n = Math.floor(progress + EPS);
-      for (let k = 0; k < n; k++) {
-        total++;
-        if (rolls.length >= MAX_ENCOUNTER_ROLLS) continue;
+      total = Math.min(Number.MAX_SAFE_INTEGER, total + n);
+      for (let k = 0; k < n && rolls.length < MAX_ENCOUNTER_ROLLS; k++) {
         const at = Math.min(1, Math.max(0, (1 - before + k) / add));
         rolls.push({ table, step, cell: cells[step], location: cells[step].id, hour: tidy(elapsed + at * spent) });
       }
