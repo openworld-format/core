@@ -162,6 +162,33 @@ test("hidden, one-way and long passages", () => {
   assert.equal(stairs.route("r1", "r2"), null);
 });
 
+test("a passage that goes up or down is never used, whatever the wall says", () => {
+  // stairs that go down from one end and leave west at the other, drawn in the wall of the second room
+  const stairs = world([
+    { id: "r1", bounded: true, origin: { x: 0, y: 0 }, shape: "...\n>" },
+    { id: "r2", bounded: true, origin: { x: 3, y: 0 }, shape: "D..\n>", legend: { D: "st" } },
+    { id: "st", type: "passage", parent: undefined, nature: "stairs", a: "r1", b: "r2", side_a: { direction: "down" }, side_b: { direction: "w" } },
+  ]);
+  assert.equal(stairs.route("r1", "r2"), null);
+  assert.equal(stairs.route("r2", "r1"), null);
+  // the same with a passage whose own side is up
+  const up = world([
+    { id: "r1", bounded: true, origin: { x: 0, y: 0 }, shape: "...\n>" },
+    { id: "r2", bounded: true, origin: { x: 3, y: 0 }, shape: "D..\n>", legend: { D: "st" } },
+    { id: "st", type: "passage", parent: undefined, nature: "stairs", a: "r1", b: "r2", side_a: { direction: "w" }, side_b: { direction: "up" } },
+  ]);
+  assert.equal(up.route("r1", "r2"), null);
+  // a door whose side says down, drawn in the wall at both ends
+  const door = (direction) => world([
+    { id: "r1", bounded: true, origin: { x: 0, y: 0 }, shape: "..D\n>", legend: { D: "d" } },
+    { id: "r2", bounded: true, origin: { x: 3, y: 0 }, shape: "D..\n>", legend: { D: "d" } },
+    { id: "d", type: "passage", parent: undefined, nature: "door", a: "r1", b: "r2", side_b: direction ? { direction } : {} },
+  ]);
+  assert.equal(door(null).route("r1", "r2").steps, 3);
+  assert.equal(door("down").route("r1", "r2"), null);
+  assert.equal(door("up").route("r2", "r1"), null);
+});
+
 test("unbounded neighbours need no passage; a bounded place is a wall", () => {
   const open = world([{ id: "a", origin: { x: 0, y: 0 }, shape: "..\n>" }, { id: "b", origin: { x: 2, y: 0 }, shape: "..\n>" }]);
   assert.equal(open.route("a", "b").steps, 2, "from the middle of a (0 or 1, the first) to that of b");
@@ -180,10 +207,10 @@ test("the map's own shape: a child's cells are the child's, and a wall to it", (
   assert.equal(closed.route("m", "camp"), null, "the map's location is not a neighbour of its children");
   assert.equal(closed.routeResult("m", "camp").reason, "blocked");
   const r = w(true).route("m", "camp");
-  assert.deepEqual(xy(r), [[1, 0], [2, 0], [3, 0]], "m's cells are 0, 1, 2 and 4: 1 and 2 total 5 sides; the lower column wins");
-  assert.deepEqual(r.cells.map((c) => c.id), ["m", "m", "camp"]);
+  assert.deepEqual(xy(r), [[2, 0], [3, 0]], "m's cells are 0, 1, 2 and 4: their mean is at 1.75, nearest the cell 2");
+  assert.deepEqual(r.cells.map((c) => c.id), ["m", "camp"]);
   assert.deepEqual([r.from, r.to], ["m", "camp"]);
-  assert.deepEqual(closed.routePlaces("m").map((p) => [p.id, p.self, p.cells, p.x, p.y]), [["m", true, 4, 1, 0], ["camp", false, 1, 3, 0]]);
+  assert.deepEqual(closed.routePlaces("m").map((p) => [p.id, p.self, p.cells, p.x, p.y]), [["m", true, 4, 2, 0], ["camp", false, 1, 3, 0]]);
   // a cell on no child is walkable on the map's own ground
   const own = world([site("a", 0, 0), site("b", 4, 0)], { map: { shape: ".....\n>", ground: "forest" } });
   assert.equal(own.route("a", "b"), null, "m's cells are in m, not in the neighbours' places");
@@ -194,12 +221,12 @@ test("a place of several cells ends on its middle cell: a crescent", () => {
   const bay = site("bay", 2, 1, { footprint: "> .\n. .\n>.." });
   const w = world([bay, site("port", 6, 2)], {});
   const places = w.routePlaces("m");
-  assert.deepEqual(places.find((p) => p.id === "bay"), { id: "bay", group: false, self: false, cells: 5, x: 4, y: 2 },
-    "(4,2), (3,3) and (2,3) each total 6 sides to the rest; the lowest row wins");
+  assert.deepEqual(places.find((p) => p.id === "bay"), { id: "bay", group: false, self: false, cells: 5, x: 3, y: 3 },
+    "the centres' mean is at x 3.6, row 2.2: squared, (3,3) is 0.64 away, (4,2) and (2,3) 0.84, (3,1) and (2,2) 1.24");
   assert.ok(!places.some((p) => p.x === 3 && p.y === 2), "the cell in its curve is no one's");
   // (4,2) is two cells from Port at (6,2): (5,2) is free ground, so one cell is needed
   const r = world([bay, site("port", 6, 2), { id: "open", origin: { x: 5, y: 2 }, shape: ".\n>" }]).route("port", "bay");
-  assert.deepEqual(xy(r), [[6, 2], [5, 2], [4, 2]]);
+  assert.deepEqual(xy(r), [[6, 2], [5, 2], [4, 2], [3, 3]]);
   assert.equal(r.to, "bay");
 });
 
@@ -268,8 +295,13 @@ test("the nearest common map, and the grid of that map", () => {
   assert.deepEqual(xy(out), [[2, 1], [3, 1], [4, 1]]);
   assert.deepEqual([out.from, out.to, out.distance], ["town", "farm", { size: 12, unit: "mi" }]);
   assert.equal(w.route("town", "farm").map, "m");
-  // the town's own map is the nearest one they share, and the town has no cell of its own on it
-  assert.equal(w.routeResult("town", "mkt").reason, "no-cell");
+  // the town's own map is the nearest one they share, but the town has no cell of its own on it: on up, to the region's
+  const same = w.route("town", "mkt");
+  assert.deepEqual([same.map, same.steps, same.from, same.to], ["m", 0, "town", "town"]);
+  assert.deepEqual(w.routeMaps("mkt"), [{ map: "town", level: null, place: "mkt" }, { map: "m", level: null, place: "town" }]);
+  assert.deepEqual(w.routeMaps("town"), [{ map: "m", level: null, place: "town" }], "no cell of its own on the town's map");
+  assert.deepEqual(w.routeMaps("farm"), [{ map: "m", level: null, place: "farm" }]);
+  assert.deepEqual(w.routeMaps("nowhere"), []);
 });
 
 test("levels: one at a time", () => {
@@ -285,6 +317,58 @@ test("levels: one at a time", () => {
   assert.deepEqual(w.routePlaces("m").map((p) => p.id), ["a", "b", "land"], "the first level");
   assert.deepEqual(w.routePlaces("m", "upper").map((p) => p.id), ["c"]);
   assert.deepEqual(w.routePlaces("m", "nope"), []);
+});
+
+test("levels: a group on two levels, and the map's own shape, take the other end's level", () => {
+  const levels = [{ key: "ground", name: "Ground" }, { key: "upper", name: "Upper" }];
+  const w = world([site("a", 0, 0, { level: "ground" }), site("c", 0, 0, { level: "upper" }),
+    { id: "g", group: true },
+    { id: "p1", parent: "g", origin: { x: 1, y: 0 }, shape: "..\n>", level: "ground" },
+    { id: "p2", parent: "g", origin: { x: 1, y: 0 }, shape: "...\n>", level: "upper" }], { map: { levels } });
+  const down = w.route("a", "g"), up = w.route("c", "g");
+  assert.deepEqual([down.level, xy(down)], ["ground", [[0, 0], [1, 0]]], "the middle of the group's cells on the ground: (1,0) and (2,0), mean 1.5, the first");
+  assert.deepEqual([up.level, xy(up)], ["upper", [[0, 0], [1, 0], [2, 0]]], "and on the upper level: (1,0), (2,0), (3,0)");
+  assert.deepEqual(w.routePlaces("m", "upper").find((p) => p.id === "g"), { id: "g", group: true, self: false, cells: 3, x: 2, y: 0 });
+  assert.deepEqual(w.routePlaces("m", "ground").find((p) => p.id === "g").cells, 2);
+  assert.equal(w.routeResult("a", "c").reason, "level");
+  // the map's own shape is part of every level: a child above is reached on the upper one (a wall, no passage: blocked, not "level")
+  const own = world([site("s", 3, 0, { level: "upper" })], { map: { levels, shape: "....\n>" } });
+  assert.equal(own.routeResult("m", "s").reason, "blocked");
+  assert.equal(own.routeMaps("s")[0].level, "upper");
+  assert.deepEqual(own.routeMaps("m").map((r) => [r.map, r.level]), [["m", "upper"]], "on the ground, nothing but its own cells");
+});
+
+test("the neighbours of a shape drawn with its first row shifted follow the drawing", () => {
+  // `>.` at an even row: the row is drawn shifted half a cell right, so its down-right is (1,1), not (0,1)
+  const w = world([{ id: "a", origin: { x: 0, y: 0 }, shape: ">." }, { id: "b", origin: { x: 1, y: 1 }, shape: ".\n>" }]);
+  const r = w.route("a", "b");
+  assert.deepEqual(xy(r), [[0, 0], [1, 1]]);
+  assert.deepEqual(r.cells.map((c) => c.shifted), [true, false], "how each cell's row is drawn");
+  assert.equal(w.route("b", "a").steps, 1);
+  const plain = world([{ id: "a", origin: { x: 0, y: 0 }, shape: ".\n>" }, { id: "b", origin: { x: 1, y: 1 }, shape: ".\n>" }]);
+  assert.equal(plain.route("a", "b"), null, "a plain row's down-right is (0,1)");
+});
+
+test("the middle cell: ties, a ring round a cylinder, a whole globe", () => {
+  // two cells: both as far from the middle; the first, by row and column
+  const two = world([{ id: "p", origin: { x: 2, y: 0 }, shape: "..\n>" }, { id: "q", origin: { x: 1, y: 2 }, shape: ">..\n" }]);
+  assert.deepEqual(two.routePlaces("m").map((p) => [p.id, p.x, p.y]), [["p", 2, 0], ["q", 1, 2]]);
+  // a ring right round a cylinder: the mean is on the axis, every cell as far; no NaN, the first cell
+  const tube = world([{ id: "ring", origin: { x: 0, y: 0 }, shape: "......\n>" }], { map: { surface: { form: "cylinder", width: 6 } } });
+  assert.deepEqual(tube.routePlaces("m").map((p) => [p.id, p.cells, p.x, p.y]), [["ring", 6, 0, 0]]);
+  // the same, shifted row: the first of the row
+  const tube1 = world([{ id: "ring", origin: { x: 0, y: 1 }, shape: ">......" }], { map: { surface: { form: "cylinder", width: 6 } } });
+  assert.deepEqual(tube1.routePlaces("m").map((p) => [p.x, p.y]), [[0, 1]]);
+  // a whole sphere: the mean is its centre; the first cell is the north pole
+  const sf = surface({ form: "sphere", divisions: 2 });
+  const rows = [];
+  for (let y = 0; y < sf.height; y++) rows.push((y % 2 ? ">" : "") + Array.from({ length: sf.width }, (_, x) => (sf.cell(x, y) ? "." : " ")).join(""));
+  const globe = world([{ id: "all", origin: { x: 0, y: 0 }, shape: rows.join("\n") }], { map: { surface: { form: "sphere", divisions: 2 } } });
+  assert.deepEqual(globe.routePlaces("m").map((p) => [p.cells, p.x, p.y]), [[42, 1, 0]]);
+  assert.equal(globe.route("all", "all").steps, 0);
+  // over a pole: the cap of the pole and the five cells round it ended on the pole already; a cap of two teeth, on the cells of row 1
+  const arc = world([site("t", 0, 1), site("u", 2, 1), site("v", 4, 1)], { map: { surface: { form: "sphere", divisions: 2 } } });
+  assert.equal(arc.route("t", "v").steps, 2);
 });
 
 test("a map that is a cylinder: across the join", () => {

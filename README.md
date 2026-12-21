@@ -36,6 +36,7 @@ w.mapOf("greywood-3");                          // the place whose map it is dra
 w.arrive("greywood", "road-8");                 // the part of a group the party is in, coming from a place
 w.route("ash", "birch", { pace: { size: 24, unit: "mi" }, slow: 2, swim: false }); // the quickest way on a hex map: { map, level, from, to, cells, steps, cost, distance, days }, or null (SPEC §13.10)
 w.routeResult("ash", "birch");                  // { route, reason }: why there is none, "swim", "blocked", "level", "no-map", …
+w.routeMaps("ash");                             // [{ map, level, place }]: the maps the party can travel on from a place, nearest first
 w.routePlaces("region", null, { swim });                      // the places of a map that can be an end: [{ id, group, self, cells, x, y }]
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 

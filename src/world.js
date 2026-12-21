@@ -370,10 +370,10 @@ export function readWorld(doc) {
   // ---------- routes (§13.10, from 0.14) ----------
   /** the quickest way between two places of a hex map, for a traveller: `route(from, to, { pace, slow, swim })`
    *  gives { map, level, from, to, cells, steps, cost, distance, days }, or null. `routeResult` gives
-   *  { route, reason } and `routePlaces(map, level, traveller)` the places that can be an end. See route.js. */
-  const { route, routeResult, routePlaces } = makeRoutes({ get, up, within, inherit, locationOf, passages, isGroup, mapOf, placedOn, movesOn, kind, shapeOf, surfaceOf, neighbours, wallEdge });
+   *  { route, reason } and `routePlaces(map, level, traveller)` the places that can be an end, `routeMaps(place)` the maps to travel on from one. See route.js. */
+  const { route, routeResult, routePlaces, routeMaps } = makeRoutes({ get, up, within, inherit, locationOf, passages, isGroup, mapOf, placedOn, movesOn, kind, shapeOf, surfaceOf, neighbours, wallEdge });
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
-    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces };
+    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps };
 }
