@@ -115,7 +115,9 @@ export function readWorld(doc) {
     return shapes.get(id);
   };
   // ---------- entering a place without a passage (§7.2, from 0.9) ----------
-  const placesIn = (id) => (children.get(id) || []).filter((c) => c.type === "location" && !c.template);
+  /** whether a location is a stand-in for a place the party does not know (`unknown: true`, see players.js): not a place to enter or list */
+  const isUnknown = (id) => { const o = typeof id === "string" ? get(id) : id; return !!o && o.type === "location" && o.unknown === true; };
+  const placesIn = (id) => (children.get(id) || []).filter((c) => c.type === "location" && !c.template && c.unknown !== true);
   /** the passages joining `from` to `id` or a place within it: [{ passage, end }], `end` the side within `id` */
   const waysInto = (id, from) => {
     const out = [];
@@ -386,6 +388,6 @@ export function readWorld(doc) {
   const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, shapeOf, isGroup, mapOf, placedOn, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, isUnknown, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable, lightOf, lightSource, lightOnMap };
 }
