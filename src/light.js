@@ -9,7 +9,7 @@ const S = globalThis.DMShape;
 /** the most work `lightOnMap` does for one plan: each bucket of the plan looked at and each cell tried by a source
  *  counts one. Past it, the sources not yet spread are left out (`truncated`, `skipped` in the result). Plans of a
  *  few thousand cells with dozens of lamps need a few tens of thousands. */
-export const MAX_LIGHT_WORK = 1000000;
+export const MAX_LIGHT_WORK = 2000000;
 const EPS = 1e-9; // distances closer than this are equal; widths of a cell
 const DELTA = 1e-6; // the shift of the two copies of a line (§13.12), in widths of a cell
 const PAD = 4 * DELTA; // what a bucket search adds, so that a shifted copy is never missed
@@ -23,6 +23,7 @@ const tidy = (v) => Math.round(v * 1e9) / 1e9;
 const DOORS = new Set(["door", "gate", "trapdoor"]);
 const reach = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
 const key = (bx, by) => bx * 2097152 + by; // a bucket of one width of a cell
+const COARSE = 8; // a coarse bucket is 8 × 8 of those: a line across empty space is looked at in 1/8 of the steps
 
 /** the light of a world. `w` is what readWorld knows: all, up, get, locationOf, version, from015, from04, plan. */
 export function makeLight(w) {
@@ -75,9 +76,13 @@ export function makeLight(w) {
     if (set !== undefined && set !== null) return !!set;
     return (p.closure || (DOORS.has(p.nature) && w.from04 ? "closed" : "open")) === "open";
   };
-  /** whether a passage is still hidden: a side hidden and not revealed by its event, and not found from either end */
-  const isHidden = (p, flag) => ["a", "b"].some((e) => p[`side_${e}`]?.visibility === "hidden" && !(p[`side_${e}`].revealed_by && p[`side_${e}`].revealed_by !== "other-side" && flag(`${p[`side_${e}`].revealed_by}:done`)))
-    && !["a", "b"].some((e) => flag(`${p.id}:${e}:found`));
+  /** whether a passage is still hidden (§13.12): it has a hidden side (§9.2) and has been neither found from either end
+   *  nor revealed (the event of `revealed_by` of a hidden side is done) */
+  const isHidden = (p, flag) => {
+    const hidden = ["a", "b"].map((e) => p[`side_${e}`]).filter((side) => side?.visibility === "hidden");
+    if (!hidden.length || ["a", "b"].some((e) => flag(`${p.id}:${e}:found`))) return false;
+    return !hidden.some((side) => side.revealed_by && side.revealed_by !== "other-side" && flag(`${side.revealed_by}:done`));
+  };
 
   // ---------- where the sources are on a level (§13.12 "Where a source is") ----------
   const byLocation = new Map(), order = new Map();
@@ -91,24 +96,42 @@ export function makeLight(w) {
     }
     return byLocation.get(loc) || [];
   };
-  /** the cells of level m where source o is: where it, or its nearest ancestor object that is drawn, is drawn;
-   *  else the middle cell of its location, every cell counting as one that can be entered; none when the location has no cell */
+  /** the first level of a group's map, in the order `levels` declares, on which one of its parts has a cell: where an
+   *  undrawn source of the group is (§13.12). Cached. */
+  const groupLevels = new Map();
+  const groupLevel = (G) => {
+    if (!groupLevels.has(G)) {
+      const M = w.mapOf(G), parts = w.placedOn(G).filter((o) => !o.template), declared = Array.isArray(w.get(M)?.levels) ? w.get(M).levels.map((l) => l.key) : [null];
+      groupLevels.set(G, declared.find((key) => parts.some((o) => (o.level ?? null) === key && plan.mapOn(M, key).byHolder.has(o.id))));
+    }
+    return groupLevels.get(G);
+  };
+  /** the cells of level m where source o, held by location `loc`, is: where it, or its nearest ancestor object that is
+   *  drawn, is drawn (on the cell even if a child placed on the map covers it); else the middle cell of the cells of its
+   *  location, every cell counting as one that can be entered, or for a group those of its parts (on the first of their levels
+   *  that has any); none when the location has no cell */
   function cellsOfSource(m, o, loc) {
-    const holder = w.get(loc), held = m.byHolder.get(loc) || [];
-    if (!held.length) return [];
+    const holder = w.get(loc);
+    if (w.isGroup(loc)) {
+      if (groupLevel(loc) !== m.level) return [];
+      const cells = w.placedOn(loc).flatMap((p) => m.byHolder.get(p.id) || []).sort((a, b) => a - b);
+      return cells.length ? [plan.middle(m, cells, false, loc, true)] : [];
+    }
+    const sh = w.shapeOf(loc), origin = loc === m.M ? { x: 0, y: 0 } : holder.origin;
     for (const a of w.up(o.id)) {
       if (a.type === "location") break;
       const g = S.glyphFor(holder.legend, a.id);
-      if (g) return held.filter((i) => m.glyph[i] === g);
+      if (g) return !sh || !origin || m.sf ? [] : S.cells(sh, g).map(([x, y]) => m.index.get(`${origin.x + x},${origin.y + y}`)).filter((i) => i !== undefined);
     }
-    return [plan.middle(m, held, false, loc, true)];
+    const held = m.byHolder.get(loc) || [];
+    return held.length ? [plan.middle(m, held, false, loc, true)] : [];
   }
 
   // ---------- the geometry of a level that does not depend on the state of play (cached) ----------
   function geometry(m) {
     if (m.lightGeo) return m.lightGeo;
     const K = m.k, n = m.n, cx = new Float64Array(n), cy = new Float64Array(n);
-    const cellBuckets = new Map(), sideBuckets = new Map();
+    const cellBuckets = new Map(), sideBuckets = new Map(), coarse = new Set();
     let minBx = Infinity, maxBx = -Infinity, minBy = Infinity, maxBy = -Infinity;
     for (let i = 0; i < n; i++) {
       [cx[i], cy[i]] = plan.gridOf(m, i).centre(m.x[i], m.y[i]);
@@ -122,6 +145,8 @@ export function makeLight(w) {
     const addSide = (i, d, shut, ps) => {
       const e = plan.gridOf(m, i).edge(m.x[i], m.y[i], m.dirs[d]), id = ax.length;
       ax.push(e[0]); ay.push(e[1]); bx2.push(e[2]); by2.push(e[3]); fixed.push(shut ? 1 : 0); passages.push(ps);
+      for (let u = Math.floor((Math.min(e[0], e[2]) - PAD) / COARSE); u <= Math.floor((Math.max(e[0], e[2]) + PAD) / COARSE); u++)
+        for (let v = Math.floor((Math.min(e[1], e[3]) - PAD) / COARSE); v <= Math.floor((Math.max(e[1], e[3]) + PAD) / COARSE); v++) coarse.add(key(u, v));
       for (let u = Math.floor(Math.min(e[0], e[2]) - PAD); u <= Math.floor(Math.max(e[0], e[2]) + PAD); u++)
         for (let v = Math.floor(Math.min(e[1], e[3]) - PAD); v <= Math.floor(Math.max(e[1], e[3]) + PAD); v++) {
           const k = key(u, v);
@@ -140,28 +165,52 @@ export function makeLight(w) {
     }
     const dynamic = [];
     passages.forEach((ps, id) => { if (ps) dynamic.push(id); });
-    return (m.lightGeo = { cx, cy, cellBuckets, sideBuckets, ax: Float64Array.from(ax), ay: Float64Array.from(ay), bx: Float64Array.from(bx2), by: Float64Array.from(by2),
-      fixed: Uint8Array.from(fixed), passages, dynamic, bounds: [minBx, maxBx, minBy, maxBy], stamp: new Int32Array(ax.length), stamped: 0 });
+    // the buckets of cells that are not empty, for a source whose reach holds more buckets than there are
+    const occupied = [...cellBuckets].map(([k, list]) => [Math.floor(cx[list[0]]), Math.floor(cy[list[0]]), list]);
+    return (m.lightGeo = { occupied, coarse, cx, cy, cellBuckets, sideBuckets, ax: Float64Array.from(ax), ay: Float64Array.from(ay), bx: Float64Array.from(bx2), by: Float64Array.from(by2),
+      fixed: Uint8Array.from(fixed), closedIds: Uint32Array.from(ax.keys()), passages, dynamic, bounds: [minBx, maxBx, minBy, maxBy], stamp: new Int32Array(ax.length), stamped: 0 });
   }
 
   /** whether the line between the centres of two cells is clear (§13.12 "The straight line"): not along a closed side,
-   *  and at least one of its two copies, shifted a tiny way to either side, meets none */
-  function clear(g, closed, px, py, qx, qy) {
+   *  and at least one of its two copies, shifted a tiny way to either side, meets none. `ctx.work` counts what is walked:
+   *  the buckets looked at, or, when the line is longer than the plan has sides, the closed sides all tried; and the sides tried. */
+  function clear(g, closed, ctx, px, py, qx, qy) {
     const dx = qx - px, dy = qy - py, len = Math.hypot(dx, dy);
     if (len < EPS) return true;
-    // the buckets the segment passes through, with a little to spare, each side once
-    const x0 = Math.min(px, qx) - PAD, x1 = Math.max(px, qx) + PAD;
-    const near = [];
-    const stamp = ++g.stamped;
-    for (let u = Math.floor(x0); u <= Math.floor(x1); u++) {
-      const lo = Math.max(Math.min(px, qx), u - PAD), hi = Math.min(Math.max(px, qx), u + 1 + PAD);
+    const x0 = Math.min(px, qx) - PAD, x1 = Math.max(px, qx) + PAD, y0 = Math.min(py, qy) - PAD, y1 = Math.max(py, qy) + PAD;
+    // first a look in coarse buckets: when none of those the line passes through has a side, it is clear
+    let coarseHit = false;
+    for (let u = Math.floor(x0 / COARSE); u <= Math.floor(x1 / COARSE) && !coarseHit; u++) {
+      const lo = Math.max(Math.min(px, qx), u * COARSE - PAD), hi = Math.min(Math.max(px, qx), (u + 1) * COARSE + PAD);
       let ya, yb;
       if (Math.abs(dx) < EPS) { ya = Math.min(py, qy); yb = Math.max(py, qy); } else { ya = py + ((lo - px) * dy) / dx; yb = py + ((hi - px) * dy) / dx; }
-      for (let v = Math.floor(Math.min(ya, yb) - PAD); v <= Math.floor(Math.max(ya, yb) + PAD); v++) {
-        const list = g.sideBuckets.get(key(u, v));
-        if (list) for (const id of list) if (closed[id] && g.stamp[id] !== stamp) { g.stamp[id] = stamp; near.push(id); }
+      const a = Math.floor((Math.min(ya, yb) - PAD) / COARSE), b = Math.floor((Math.max(ya, yb) + PAD) / COARSE);
+      ctx.work += b - a + 1;
+      for (let v = a; v <= b; v++) if (g.coarse.has(key(u, v))) { coarseHit = true; break; }
+    }
+    if (!coarseHit) return true;
+    const near = [];
+    const u0 = Math.floor(x0), u1 = Math.floor(x1), v0 = Math.floor(y0), v1 = Math.floor(y1);
+    if (u1 - u0 + v1 - v0 + 2 > g.closedIds.length) {
+      // a long line across few sides: no walk through the empty buckets, the sides are looked at one by one
+      ctx.work += g.closedIds.length;
+      for (const id of g.closedIds) if (closed[id] && Math.max(g.ax[id], g.bx[id]) >= x0 && Math.min(g.ax[id], g.bx[id]) <= x1 && Math.max(g.ay[id], g.by[id]) >= y0 && Math.min(g.ay[id], g.by[id]) <= y1) near.push(id);
+    } else {
+      // the buckets the segment passes through, with a little to spare, each side once
+      const stamp = ++g.stamped;
+      for (let u = u0; u <= u1; u++) {
+        const lo = Math.max(Math.min(px, qx), u - PAD), hi = Math.min(Math.max(px, qx), u + 1 + PAD);
+        let ya, yb;
+        if (Math.abs(dx) < EPS) { ya = Math.min(py, qy); yb = Math.max(py, qy); } else { ya = py + ((lo - px) * dy) / dx; yb = py + ((hi - px) * dy) / dx; }
+        const a = Math.floor(Math.min(ya, yb) - PAD), b = Math.floor(Math.max(ya, yb) + PAD);
+        ctx.work += b - a + 1;
+        for (let v = a; v <= b; v++) {
+          const list = g.sideBuckets.get(key(u, v));
+          if (list) for (const id of list) if (closed[id] && g.stamp[id] !== stamp) { g.stamp[id] = stamp; near.push(id); }
+        }
       }
     }
+    ctx.work += near.length;
     if (!near.length) return true;
     const nx = (-dy / len) * DELTA, ny = (dx / len) * DELTA;
     let plus = true, minus = true;
@@ -198,19 +247,23 @@ export function makeLight(w) {
     const level_ = Int8Array.from(own), used = [];
     const grid = w.inherit(M, "grid"), gunit = plan.validGrid(grid) && Object.hasOwn(plan.METRES, grid.unit) ? grid.unit : null;
     const spreads = !!gunit && !m.sf;
-    let truncated = false, skipped = 0, work = 0;
+    let truncated = false, skipped = 0;
+    const ctx = { work: 0 };
     if (spreads && w.from015) {
       const width = grid.size * plan.METRES[gunit]; // one width of a cell, in metres
-      // the burning sources on this level, in the order of the objects
-      const burning = [];
-      for (const h of m.byHolder.keys()) {
+      // the burning sources on this level, in the order of the objects: those held by a place with cells here (or the map's
+      // own, whose cells may all be covered), and those of the groups that have parts here
+      const holders = new Set([m.M, ...m.byHolder.keys()]);
+      for (const h of [...holders]) for (let o = w.get(h)?.parent && w.get(w.get(h).parent); o && w.isGroup(o); o = w.get(o.parent)) holders.add(o.id);
+      const burning = [], seen = new Set();
+      for (const h of holders) {
         for (const o of sourcesAt(h)) {
           const src = lightSource(o.id);
-          if (!src || !burns(o, src, flag)) continue;
+          if (!src || !burns(o, src, flag) || seen.has(o.id)) continue;
           const f = (src.unit === "m" ? 1 : FT) / width, rb = src.bright * f, rd = src.dim * f; // reaches in widths of a cell
           if (rd < 0.5 - EPS) continue; // a reach of less than half a cell lights nothing (§13.12 "Large scales")
           const cells = cellsOfSource(m, o, h);
-          if (cells.length && !burning.some((b) => b.o === o)) burning.push({ o, src, cells, rb, rd });
+          if (cells.length) { seen.add(o.id); burning.push({ o, src, cells, rb, rd }); }
         }
       }
       burning.sort((a, b) => order.get(a.o.id) - order.get(b.o.id));
@@ -218,32 +271,42 @@ export function makeLight(w) {
         const g = geometry(m), closed = Uint8Array.from(g.fixed);
         for (const id of g.dynamic) closed[id] = g.passages[id].some((p) => isOpen(p, flag) && !isHidden(p, flag)) ? 0 : 1;
         const [minBx, maxBx, minBy, maxBy] = g.bounds;
-        for (let b = 0; b < burning.length; b++) {
-          const { o, cells, rb, rd } = burning[b];
-          if (work > MAX_LIGHT_WORK) { truncated = true; skipped++; continue; }
+        for (const { o, cells, rb, rd } of burning) {
+          if (truncated) { skipped++; continue; }
+          // a source counts whole or not at all: what it raises is kept aside until it is done
+          const raised = [];
           scan: for (const s of cells) {
             const sx = g.cx[s], sy = g.cy[s];
-            for (let u = Math.max(minBx, Math.floor(sx - rd)); u <= Math.min(maxBx, Math.floor(sx + rd)); u++)
-              for (let v = Math.max(minBy, Math.floor(sy - rd)); v <= Math.min(maxBy, Math.floor(sy + rd)); v++) {
-                if (++work > MAX_LIGHT_WORK) { truncated = true; break scan; }
+            const try_ = (c) => {
+              ctx.work++;
+              if (own[c] < 0) return;
+              const d = Math.hypot(g.cx[c] - sx, g.cy[c] - sy);
+              const need = rb > 0 && d <= rb + EPS ? 2 : d <= rd + EPS ? 1 : 0;
+              if (!need || level_[c] >= need) return;
+              if (c === s || clear(g, closed, ctx, sx, sy, g.cx[c], g.cy[c])) raised.push(c, need);
+            };
+            const u0 = Math.max(minBx, Math.floor(sx - rd)), u1 = Math.min(maxBx, Math.floor(sx + rd)), v0 = Math.max(minBy, Math.floor(sy - rd)), v1 = Math.min(maxBy, Math.floor(sy + rd));
+            if (u1 < u0 || v1 < v0) continue;
+            if ((u1 - u0 + 1) * (v1 - v0 + 1) <= g.occupied.length) {
+              for (let u = u0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
+                ctx.work++;
                 const list = g.cellBuckets.get(key(u, v));
-                if (list) for (const c of list) {
-                  work++;
-                  if (own[c] < 0) continue;
-                  const d = Math.hypot(g.cx[c] - sx, g.cy[c] - sy);
-                  const need = rb > 0 && d <= rb + EPS ? 2 : d <= rd + EPS ? 1 : 0;
-                  if (!need || level_[c] >= need) continue;
-                  if (c === s || clear(g, closed, sx, sy, g.cx[c], g.cy[c])) level_[c] = need;
-                }
+                if (list) for (const c of list) { try_(c); if (ctx.work > MAX_LIGHT_WORK) break scan; }
               }
+            } else for (const [u, v, list] of g.occupied) { // few cells in a wide reach: the buckets that have any
+              ctx.work++;
+              if (u >= u0 && u <= u1 && v >= v0 && v <= v1) for (const c of list) { try_(c); if (ctx.work > MAX_LIGHT_WORK) break scan; }
+            }
+            if (ctx.work > MAX_LIGHT_WORK) break;
           }
-          if (truncated) skipped++;
-          else used.push({ id: o.id, cells: cells.map((i) => ({ x: m.x[i], y: m.y[i] })), bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit });
+          if (ctx.work > MAX_LIGHT_WORK) { truncated = true; skipped++; continue; }
+          for (let r = 0; r < raised.length; r += 2) if (level_[raised[r]] < raised[r + 1]) level_[raised[r]] = raised[r + 1];
+          used.push({ id: o.id, cells: cells.map((i) => ({ x: m.x[i], y: m.y[i] })), bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit });
         }
       }
     }
     const cells = Array.from({ length: n }, (_, i) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], own: own[i] < 0 ? null : LEVELS[own[i]], light: level_[i] < 0 ? null : LEVELS[level_[i]] }));
-    return { map: M, level: lv, spreads, cells, sources: used, truncated, skipped, at: (x, y) => { const i = m.index.get(`${x},${y}`); return i === undefined ? null : cells[i].light; } };
+    return { map: M, level: lv, spreads, cells, sources: used, truncated, skipped, work: ctx.work, at: (x, y) => { const i = m.index.get(`${x},${y}`); return i === undefined ? null : cells[i].light; } };
   }
 
   return { lightOf, lightSource, lightOnMap };

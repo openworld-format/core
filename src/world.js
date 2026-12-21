@@ -383,7 +383,7 @@ export function readWorld(doc) {
   // ---------- light (§7.8, §10.11, §13.12, from 0.15) ----------
   /** `lightOf(id)`: the light a place says, after inheritance, or null; `lightSource(id)`: the light source an object is, or null;
    *  `lightOnMap(map, level, { day, flags })`: how lit each cell of a level is. See light.js. */
-  const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
+  const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, shapeOf, isGroup, mapOf, placedOn, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
 
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,

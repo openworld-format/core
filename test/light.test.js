@@ -281,13 +281,18 @@ const prng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul
 
 /** whether light goes from the centre of cell A to the centre of cell B on a plan of one place: the walls are the sides whose
  *  neighbour is not part of the plan. Two copies of the segment, shifted 1e-6 to either side, as the text says. */
-function brute(shape, [ax, ay], [bx, by]) {
+function brute(shape, A, B) {
   const sh = DMShape.parse(shape), grid = DMShape.grid(sh.hex, sh.shifted);
   const walls = [];
   for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) {
     if (!sh.inside(x, y)) continue;
     for (const d of sh.dirs) { const [nx, ny] = grid.step(x, y, d); if (!sh.inside(nx, ny)) walls.push(grid.edge(x, y, d)); }
   }
+  return lineClear(grid, walls, A, B);
+}
+
+/** the same, for any list of closed sides (as the four numbers of their ends) */
+function lineClear(grid, walls, [ax, ay], [bx, by]) {
   const [px, py] = grid.centre(ax, ay), [qx, qy] = grid.centre(bx, by);
   const rx = qx - px, ry = qy - py, len = Math.hypot(rx, ry);
   // the common points of two segments: null, a point, or a stretch (its length)
@@ -341,8 +346,8 @@ test("the work is bounded: a reach of a million feet, thousands of lamps on a hu
   const small = flat("a.......\n........", [lamp("l", "m", { bright: 1000000 })], { legend: { a: "l" } }).lightOnMap("m", undefined, {});
   assert.ok(small.cells.every((c) => c.light === "bright"));
   assert.equal(small.truncated, false);
-  // 80 lamps of that reach on a plan of 22,500 cells: more work than MAX_LIGHT_WORK allows; what is left out is said
-  const N = 150, L = 80, glyph = (i) => String.fromCharCode(0x100 + i), lamps = Array.from({ length: L }, (_, i) => lamp(`l${i}`, "m", { bright: 1000000 }));
+  // 80 lamps of that reach on a plan of 12,100 cells: more work than MAX_LIGHT_WORK allows; what is left out is said
+  const N = 110, L = 80, glyph = (i) => String.fromCharCode(0x100 + i), lamps = Array.from({ length: L }, (_, i) => lamp(`l${i}`, "m", { bright: 1000000 }));
   const rows = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => (y === 0 && x < L ? glyph(x) : ".")).join(""));
   const legend = Object.fromEntries(Array.from({ length: L }, (_, x) => [glyph(x), `l${x}`]));
   const big = flat(rows.join("\n"), lamps, { legend });
@@ -353,10 +358,149 @@ test("the work is bounded: a reach of a million feet, thousands of lamps on a hu
   assert.equal(r.truncated, true);
   assert.ok(r.skipped > 0 && r.sources.length >= 1 && r.sources.length + r.skipped <= L, `${r.sources.length} used, ${r.skipped} left out`);
   assert.ok(r.cells.every((c) => c.light === "bright"), "the first lamp, whole, lit the plan");
-  assert.equal(MAX_LIGHT_WORK, 1000000);
+  // a source counts whole or not at all: with the others put out, the plan is the same
+  const usedIds = new Set(r.sources.map((x) => x.id));
+  const same = big.lightOnMap("m", undefined, { flags: Object.fromEntries(lamps.filter((l) => !usedIds.has(l.id)).map((l) => [`${l.id}:lit`, false])) });
+  assert.equal(same.truncated, false);
+  assert.deepEqual(same.cells.map((c) => c.light), r.cells.map((c) => c.light));
+  assert.ok(r.work > MAX_LIGHT_WORK && r.work < MAX_LIGHT_WORK + 5000, `the work counted, one line over at most: ${r.work}`);
+  assert.equal(MAX_LIGHT_WORK, 2000000);
   // with dozens of lamps the same plan is whole
   const some = flat(rows.slice(0, 40).map((r) => r.slice(0, 40).replace(/[\u0100-\u01ff]/g, (c) => (c.charCodeAt(0) < 0x100 + 20 ? c : "."))).join("\n"), lamps.slice(0, 20), { legend: Object.fromEntries(Object.entries(legend).slice(0, 20)) });
   const q = some.lightOnMap("m", undefined, {});
   assert.equal(q.truncated, false);
   assert.equal(q.sources.length, 20);
+});
+
+test("the work counted bounds a sparse plan and a dense one, not the clock", () => {
+  // one cell at x = 0, 900 cells at x = 500,000, a reach of 10 million feet: the lines cost the sides there are, not the columns
+  const sparse = world([room("a", 0, 0, ".", { light: "dark" }), room("b", 500000, 0, ".".repeat(900), { light: "dark" }), lamp("l", "a", { bright: 1e7 })]).lightOnMap("m", undefined, {});
+  assert.equal(sparse.cells.length, 901);
+  assert.equal(sparse.truncated, false);
+  assert.ok(sparse.work < MAX_LIGHT_WORK, `work ${sparse.work}`); // 901 lines, each trying the 1,802 sides: not 500,000 columns each
+  assert.equal(sparse.at(0, 0), "bright");
+  assert.equal(sparse.at(500000, 0), "dark", "between the two there is nothing: the edge of the plan");
+  // a plan of 90,000 cells with walls, and 20 lamps of 1e6 ft: more than the bound, counted
+  const rows = Array.from({ length: 300 }, (_, y) => Array.from({ length: 300 }, (_, x) => (x % 3 === 2 && y % 2 ? "#" : ".")).join("")).join("\n");
+  const dense = flat(rows, Array.from({ length: 20 }, (_, i) => lamp(`l${i}`, "m", { bright: 1e6 }))).lightOnMap("m", undefined, {});
+  assert.equal(dense.cells.length, 75000);
+  assert.equal(dense.truncated, true);
+  assert.equal(dense.skipped, 20);
+  assert.deepEqual(dense.sources, []);
+  assert.ok(dense.cells.every((c) => c.light === c.own), "no half-lit source");
+  assert.ok(dense.work > MAX_LIGHT_WORK && dense.work < MAX_LIGHT_WORK + 5000, `work ${dense.work}`);
+});
+
+test("an undrawn source of a group is at the middle cell of its parts, on the first level that has any", () => {
+  const parts = (l1, l2) => [
+    { id: "g", type: "location", parent: "m", group: true, light: "dark" },
+    { id: "p1", type: "location", parent: "g", origin: { x: 0, y: 0 }, shape: "...", ...(l1 ? { level: l1 } : {}) },
+    { id: "p2", type: "location", parent: "g", origin: { x: 3, y: 0 }, shape: "...", ...(l2 ? { level: l2 } : {}) },
+    lamp("fire", "g", { source: "campfire" }), { id: "guard", type: "npc", parent: "g" }, lamp("torch", "guard", { source: "torch" }),
+  ];
+  const r = world(parts()).lightOnMap("m", undefined, {});
+  assert.deepEqual(r.sources.map((x) => [x.id, x.cells]), [["fire", [{ x: 2, y: 0 }]], ["torch", [{ x: 2, y: 0 }]]], "the first of two cells as far from the mean, in a group, for an npc's torch too");
+  assert.deepEqual(row(r), ["bright", "bright", "bright", "bright", "bright", "bright"], "m is unbounded: the parts are neighbours");
+  const levelled = (l1, l2) => world(parts(l1, l2), { map: { levels: [{ key: "ground", name: "G" }, { key: "upper", name: "U" }] } });
+  assert.deepEqual(levelled("upper", "ground").lightOnMap("m", "ground", {}).sources.map((x) => x.id), ["fire", "torch"], "the first level in the order `levels` declares that has a part");
+  assert.deepEqual(levelled("upper", "ground").lightOnMap("m", "upper", {}).sources, [], "not on the other");
+  assert.deepEqual(levelled("upper", "upper").lightOnMap("m", "upper", {}).sources.map((x) => x.id), ["fire", "torch"]);
+  assert.deepEqual(levelled("upper", "upper").lightOnMap("m", "ground", {}).sources, []);
+});
+
+test("a source drawn on the map's own shape lights from its cell, even where a child placed on the map covers it", () => {
+  const w = world([room("c", 0, 0, ".", { light: "dark" }), lamp("l", "m", { bright: 10 })], { map: { shape: "a....", legend: { a: "l" }, light: "dark", bounded: true } });
+  const r = w.lightOnMap("m", undefined, {});
+  assert.deepEqual(r.sources.map((x) => [x.id, x.cells]), [["l", [{ x: 0, y: 0 }]]]);
+  assert.equal(r.at(0, 0), "bright", "the cell of the child");
+  assert.equal(r.cells.find((c) => c.x === 0).id, "c");
+});
+
+test("a hidden passage with two hidden sides lets light through once either is revealed", () => {
+  const rooms = (door) => world([
+    room("a", 0, 0, "L.D", { light: "dark", legend: { L: "l", D: "d" }, bounded: true }), room("b", 3, 0, "D..", { light: "dark", legend: { D: "d" }, bounded: true }),
+    { id: "d", type: "passage", a: "a", b: "b", nature: "opening", ...door }, lamp("l", "a", { bright: 100 }), { id: "ev", type: "event", parent: "b" },
+  ]);
+  const both = { side_a: { visibility: "hidden" }, side_b: { visibility: "hidden", revealed_by: "ev" } };
+  assert.equal(rooms(both).lightOnMap("m", undefined, {}).at(3, 0), "dark");
+  assert.equal(rooms(both).lightOnMap("m", undefined, { flags: { "ev:done": true } }).at(3, 0), "bright", "one hidden side revealed is enough");
+});
+
+test("the line of light against a brute force on plans of several rooms: doors open and closed, walls, unbounded neighbours", () => {
+  for (const hex of [false, true]) {
+    const random = prng(hex ? 41 : 17), pick = (list) => list[Math.floor(random() * list.length)];
+    let lit = 0, dark = 0, doorsOpen = 0, doorsShut = 0, unboundedPairs = 0;
+    for (let plan = 0; plan < 40; plan++) {
+      const grid = DMShape.grid(hex), BX = 3, BY = 2, SZ = 3;
+      // the rooms: blocks of 3 × 3 cells, some missing, some with a pillar; the cells of the plan by global coordinates
+      const rooms = [], at = new Map();
+      for (let by = 0; by < BY; by++) for (let bx = 0; bx < BX; bx++) {
+        if (random() < 0.15) continue;
+        const room = { id: `r${bx}${by}`, bx, by, bounded: random() < 0.55, glyphs: new Map(), cells: [] };
+        for (let y = 0; y < SZ; y++) for (let x = 0; x < SZ; x++) room.cells.push([bx * SZ + x, by * SZ + y]);
+        if (random() < 0.3) room.cells.splice(Math.floor(random() * room.cells.length), 1); // a pillar
+        room.cells.forEach(([x, y]) => at.set(`${x},${y}`, room));
+        rooms.push(room);
+      }
+      if (rooms.length < 2) continue;
+      const objects = [], doors = [], flags = {};
+      const roomAt = (x, y) => at.get(`${x},${y}`);
+      const tryDoor = (A, B) => { // a door between two cells that face each other, drawn in both rooms
+        const ra = roomAt(...A), rb = roomAt(...B);
+        if (!ra || !rb || ra === rb || ra.glyphs.has(A.join()) || rb.glyphs.has(B.join())) return;
+        const k = doors.length, g = String.fromCharCode(0x300 + k);
+        ra.glyphs.set(A.join(), [g, `d${k}`]); rb.glyphs.set(B.join(), [g, `d${k}`]);
+        doors.push({ k, A, B });
+        objects.push({ id: `d${k}`, type: "passage", a: ra.id, b: rb.id, nature: "door" });
+        flags[`d${k}:open`] = random() < 0.5;
+        flags[`d${k}:open`] ? doorsOpen++ : doorsShut++;
+      };
+      for (let by = 0; by < BY; by++) for (let bx = 0; bx < BX; bx++) {
+        if (bx + 1 < BX && random() < 0.7) { const y = by * SZ + Math.floor(random() * SZ); tryDoor([bx * SZ + SZ - 1, y], [(bx + 1) * SZ, y]); }
+        if (by + 1 < BY && random() < 0.7) {
+          const x = bx * SZ + Math.floor(random() * SZ), y = by * SZ + SZ - 1, d = pick(grid.dirs.filter((n) => n.startsWith("down") || n === "down"));
+          tryDoor([x, y], grid.step(x, y, d));
+        }
+      }
+      // two lamps, each on a cell that holds nothing else
+      const lampCells = [];
+      for (const name of ["a", "b"]) {
+        const free = rooms.flatMap((r) => r.cells.filter((c) => !r.glyphs.has(c.join())).map((c) => [r, c]));
+        const [r, c] = pick(free);
+        r.glyphs.set(c.join(), [name, `lamp-${name}`]);
+        lampCells.push(c);
+        objects.push(lamp(`lamp-${name}`, r.id, { bright: 1000 }));
+      }
+      for (const r of rooms) {
+        const ox = r.bx * SZ, oy = r.by * SZ, rows = [];
+        for (let y = 0; y < SZ; y++) {
+          const text = Array.from({ length: SZ }, (_, x) => (!at.has(`${ox + x},${oy + y}`) || roomAt(ox + x, oy + y) !== r ? "#" : r.glyphs.get(`${ox + x},${oy + y}`)?.[0] ?? ".")).join("");
+          rows.push((hex && (oy + y) % 2 === 1 ? ">" : "") + text);
+        }
+        objects.push({ id: r.id, type: "location", parent: "m", origin: { x: ox, y: oy }, shape: rows.join("\n"), light: "dark", bounded: r.bounded, legend: Object.fromEntries([...r.glyphs.values()]) });
+      }
+      const w = world(objects);
+      // the closed sides, from the rules of §13.12 alone
+      const open = new Set();
+      for (const { A, B } of doors) if (flags[`d${doors.find((d) => d.A === A).k}:open`]) { open.add(`${A}>${B}`); open.add(`${B}>${A}`); }
+      const walls = [];
+      for (const r of rooms) for (const c of r.cells) for (const d of grid.dirs) {
+        const n = grid.step(...c, d), o = roomAt(...n);
+        if (o === r) continue;
+        if (o && !r.bounded && !o.bounded) { unboundedPairs++; continue; }
+        if (o && open.has(`${c}>${n}`)) continue;
+        walls.push(grid.edge(...c, d));
+      }
+      const [A, B] = lampCells;
+      const fromA = w.lightOnMap("m", undefined, { flags: { ...flags, "lamp-b:lit": false } }), fromB = w.lightOnMap("m", undefined, { flags: { ...flags, "lamp-a:lit": false } });
+      for (const r of rooms) for (const c of r.cells) {
+        const here = c.join();
+        assert.equal(fromA.at(...c) === "bright", here === A.join() || lineClear(grid, walls, A, c), `${hex ? "hex" : "square"} plan ${plan}: from ${A} to ${c}`);
+        assert.equal(fromB.at(...c) === "bright", here === B.join() || lineClear(grid, walls, B, c), `${hex ? "hex" : "square"} plan ${plan}: from ${B} to ${c}`);
+        fromA.at(...c) === "bright" ? lit++ : dark++;
+      }
+      assert.equal(fromA.at(...B) === "bright", fromB.at(...A) === "bright", `plan ${plan}: symmetrical`);
+    }
+    assert.ok(lit > 100 && dark > 100 && doorsOpen > 10 && doorsShut > 10 && unboundedPairs > 10, `a mix: ${lit} ${dark} ${doorsOpen} ${doorsShut} ${unboundedPairs}`);
+  }
 });
