@@ -338,13 +338,13 @@ test("read-aloud: only the [!read] callouts when there are some, else the text w
   assert.equal(ra("Intro\n\n> [!read]\n> You see a hall.\n> Cold.\n\nDM: trap!"), "> [!read]\n> You see a hall.\n> Cold.");
   assert.equal(ra("x\n>[!READ]\n>no space\n\ny\n\n> [!Read] Title\n> second"), ">[!read]".replace(">", "> ") + "\n> no space\n\n> [!read] Title\n> second");
   assert.equal(ra("> [!note]\n> secret\n> [!read]\n> shown\n> [!warning]\n> no"), "> [!read]\n> shown", "several callouts in a row of one quote");
-  assert.equal(ra("> [!read]\n> a\n> > [!dm]\n> > nested secret\n> b"), "> [!read]\n> a\n> b", "a nested callout of another kind goes");
+  assert.equal(ra("> [!read]\n> a\n> > [!dm]\n> > nested secret\n> b"), "> [!read]\n> a", "a nested callout of another kind goes, with the rest of its paragraph");
   assert.equal(ra("> [!read]\n> a\n> > plain nested\nlazy line\n\nafter"), "> [!read]\n> a\n> > plain nested", "a lazy line is not part of it");
   assert.equal(ra("Before\n> [!note]\n> secret\nlazy secret\n\nAfter"), "Before\n\nAfter");
   assert.equal(ra("A\n> plain quote\n> [!warning]\n> w\n\n> [!dm]\n> d\n\nZ"), "A\n> plain quote\n\nZ");
   assert.equal(ra("> [!read]\n> shown\n\n> [!read]\n> also"), "> [!read]\n> shown\n\n> [!read]\n> also");
   assert.equal(ra("text\n> > [!read]\n> > nested read\nmore"), "text", "a read-aloud inside another quote is not one: less is sent");
-  assert.equal(ra("    > [!read]\n    > code"), "> [!read]\n    > code", "(four spaces make code, not a callout: sent as the text it is)");
+  assert.equal(ra("    > [!read]\n    > code"), "", "(four spaces make code, not a callout; but when unsure, less)");
   // through playerView, for every object that sends a description
   const doc = { format: "openworld", version: "0.15", world: { title: "t" }, objects: [
     { id: "r", type: "location", name: "R", description: "DM: a lich lives here.\n\n> [!read]\n> A dusty room." },

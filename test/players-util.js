@@ -1,5 +1,6 @@
 // Helpers of the player-view tests: an opaque rename, random play states, an independent statement of the rules (the
 // oracle), mutations of what the players do not know, and the comparison of two views of one world as it grows.
+import { DMShape } from "../src/index.js";
 import { clone, markersIn } from "./players-gen.js";
 
 /** an opaque, deterministic id (the site will pass something like it) */
@@ -56,10 +57,11 @@ export function oracle(doc, state, here) {
     if (s?.visibility !== "hidden") return true;
     return f(`${p.id}:${e}:found`) || (K.has(p[other]) && f(`${p.id}:${other}:found`)) || (!!s.revealed_by && f(`${s.revealed_by}:done`));
   };
+  const end = (p, e) => K.has(p[e]) && sideVisible(p, e);
   const passage = (p) => {
     if (p.visibility === "dm-only") return false;
     if ((p.visibility === "hidden" || p.presence) && !(f(`${p.id}:found`) || f(`${p.id}:done`))) return false;
-    return ["a", "b"].some((e) => K.has(p[e]) && sideVisible(p, e));
+    return end(p, "a") || end(p, "b");
   };
   const shown = (o) => (typeof state.flags[`${o.id}:shown`] === "boolean" ? state.flags[`${o.id}:shown`] : undefined);
   const thing = (o, ignoreDone = false) => {
@@ -74,8 +76,19 @@ export function oracle(doc, state, here) {
     const p = by.get(o.parent);
     if (!p || p.template) return false;
     if (p.type === "location") return K.has(p.id);
-    if (p.type === "passage") return passage(p);
+    if (p.type === "passage") return passage(p) && ((end(p, "a") && end(p, "b")) || s || word);
     if (!s && !word) return false;
+    if (p.type === "event") return f(`${p.id}:done`) && parentOk(p);
+    if (p.type === "mob" && f(`${p.id}:done`)) return thing(p, true);
+    return thing(p);
+  };
+  // where an event is: as a thing's place, whatever the event itself says
+  const parentOk = (x) => {
+    const p = by.get(x.parent);
+    if (!p || p.template) return false;
+    if (p.type === "location") return K.has(p.id);
+    if (p.type === "passage") return passage(p);
+    if (p.type === "event") return f(`${p.id}:done`) && parentOk(p);
     if (p.type === "mob" && f(`${p.id}:done`)) return thing(p, true);
     return thing(p);
   };
@@ -174,24 +187,37 @@ export function mutate(kind, g, doc0, state0, here, r) {
       insert({ id: "new-unknown-type", type: "quest", parent: parent.id, name: "q" });
       return { doc, state };
     }
-    case "secret-door": {
-      // a secret door drawn in a known room, on a cell that was plain floor, to an unvisited room
+    case "secret-door": case "secret-run": {
+      // a secret door drawn in a known room, on cells of any kind (floor, road, a terrain) whose neighbours are all of that
+      // kind, so that the cells around it say what it was: the view must not change
       const rooms = objs.filter((x) => o.K.has(x.id) && x.shape && !x.group);
+      const target = secretPlaces.find((p) => p.shape);
+      if (!target) return null;
       for (const room of r.shuffle(rooms)) {
-        const rows = room.shape.split("\n");
-        for (let y = 0; y < rows.length; y++) {
-          const marked = rows[y].startsWith(">");
-          const cells = [...(marked ? rows[y].slice(1) : rows[y])];
-          const x = cells.findIndex((c) => c === "." );
-          if (x < 0) continue;
-          cells[x] = "Z";
-          rows[y] = (marked ? ">" : "") + cells.join("");
-          const target = secretPlaces.find((p) => p.shape);
-          if (!target) return null;
-          const door = { id: "secret-door", type: "passage", a: room.id, b: target.id, nature: "door", side_a: { direction: "n", visibility: "hidden", discovery: "search", label: "behind the books" }, name: "Secret door" };
-          room.shape = rows.join("\n");
-          room.legend = { ...(room.legend ?? {}), Z: door.id };
-          insert(door);
+        const sh = DMShape.parse(room.shape), kinds = new Set([".", "_", ...Object.keys(room.terrain ?? {})]);
+        const cells = [];
+        for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.w; x++) cells.push([x, y]);
+        for (const [x, y] of r.shuffle(cells)) {
+          const c = sh.at(x, y);
+          if (!kinds.has(c)) continue;
+          // a run of one to three cells in a row, all that kind, with the cells around the run that way too
+          const run = [[x, y]];
+          if (kind === "secret-run") for (let k = 1; k < 3 && sh.at(x + k, y) === c; k++) run.push([x + k, y]);
+          const inRun = (a, b) => run.some(([u, v]) => u === a && v === b);
+          const ok = run.every(([u, v]) => sh.dirs.every((d) => { const [a, b] = sh.step(u, v, d); return !sh.inside(a, b) || inRun(a, b) || sh.at(a, b) === c; }));
+          if (!ok || (kind === "secret-run" && run.length < 2)) continue;
+          const rows = room.shape.split("\n").map((row) => { const m = row.startsWith(">"); return [m, [...(m ? row.slice(1) : row)]]; });
+          let glyphs = "";
+          for (const [i, [u, v]] of run.entries()) { rows[v][1][u] = "WXYZ"[i]; glyphs += "WXYZ"[i]; }
+          room.shape = rows.map(([m, cs]) => (m ? ">" : "") + cs.join("")).join("\n");
+          room.legend = { ...(room.legend ?? {}) };
+          const doors = [];
+          for (const [i, g] of [...glyphs].entries()) {
+            const door = { id: `secret-door-${i}`, type: "passage", a: room.id, b: target.id, nature: "door", side_a: { direction: "n", visibility: "hidden", discovery: "search" }, name: "Secret door" };
+            room.legend[g] = door.id;
+            doors.push(door);
+          }
+          for (const d of doors) insert(d);
           return { doc, state };
         }
       }
@@ -240,7 +266,7 @@ export function mutate(kind, g, doc0, state0, here, r) {
     default: throw new Error(kind);
   }
 }
-export const MUTATIONS = ["scribble", "delete", "insert", "secret-door", "rewire", "rename", "junk-state", "levels", "reorder"];
+export const MUTATIONS = ["scribble", "delete", "insert", "secret-door", "secret-run", "rewire", "rename", "junk-state", "levels", "reorder"];
 
 // ---------- growing ----------
 /** whether `old` is contained in `next`: what was said is still said, as the rules allow it to grow */
@@ -274,10 +300,13 @@ export function contained(oldView, newView, doneNow) {
     problems.push(`${path}: ${JSON.stringify(a)} became ${JSON.stringify(b)}`);
   };
   const subOk = (a, b) => { const before = problems.length; sub(a, b, "?"); const ok = problems.length === before; problems.length = before; return ok; };
-  const shapeOk = (a, b, goneGlyphs) => {
+  // a cell that was a removed mark is ground drawn from its neighbours: it may turn into a mark that is now shown, or into
+  // other ground when the cells around it changed; a wall, an outside cell or a mark that was sent never changes
+  const shapeOk = (a, b, goneGlyphs, oldLegend, newLegend) => {
     const A = a.split("\n"), B = b.split("\n");
     if (A.length !== B.length) return false;
-    return A.every((row, y) => { const x = [...row], z = [...B[y]]; return x.length === z.length && x.every((c, i) => c === z[i] || c === "." || goneGlyphs.has(c)); });
+    const fixed = (c) => c === "#" || c === " " || c === ">" || Object.hasOwn(oldLegend, c);
+    return A.every((row, y) => { const x = [...row], z = [...B[y]]; return x.length === z.length && x.every((c, i) => c === z[i] || goneGlyphs.has(c) || (!fixed(c) && (Object.hasOwn(newLegend, z[i]) || !fixed(z[i])))); });
   };
   for (const old of oldView.world.objects) if (!byId.has(old.id) && (old.unknown || old.type === "mob")) gone.add(old.id);
   for (const old of oldView.world.objects) {
@@ -288,7 +317,7 @@ export function contained(oldView, newView, doneNow) {
     }
     for (const [k, v] of Object.entries(old)) {
       const goneGlyphs = new Set(Object.entries(old.legend ?? {}).filter(([, id]) => gone.has(id)).map(([c]) => c));
-      if (k === "shape") { if (!shapeOk(v, now.shape ?? "", goneGlyphs)) problems.push(`${old.id}.shape changed`); continue; }
+      if (k === "shape") { if (!shapeOk(v, now.shape ?? "", goneGlyphs, old.legend ?? {}, now.legend ?? {})) problems.push(`${old.id}.shape changed`); continue; }
       if (k === "parent" && gone.has(v)) continue; // what a defeated mob carried is in its place
       if ((k === "a" || k === "b") && stubIds.has(v)) continue; // a stand-in is replaced by the place
       if (k === "legend") { for (const [c, id] of Object.entries(v)) if (now.legend?.[c] !== id && !gone.has(id)) problems.push(`${old.id}.legend.${c}`); continue; }

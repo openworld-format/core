@@ -7,6 +7,7 @@
 import "./shape.js";
 import { readWorld, older, MOVES } from "./world.js";
 
+const DMShape = globalThis.DMShape;
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const DOORS = new Set(["door", "gate", "trapdoor"]);
@@ -33,14 +34,37 @@ const pack = (entries) => { const out = {}; for (const [k, v] of entries) if (v 
 const QUOTE = /^ {0,3}>/;
 const unquote = (line) => line.replace(/^ {0,3}>[ ]?/, "");
 const MARK = /^\s*\[!([A-Za-z0-9_-]+)\]/;
-/** the kind of callout a line opens, at any depth of quoting (`> [!note]`, `> > [!read]`), or null */
-const deepMark = (line) => { const m = /^ {0,3}(?:>[ ]?)+\s*\[!([A-Za-z0-9_-]+)\]/.exec(line); return m ? m[1].toLowerCase() : null; };
+const isNameChar = (c) => c !== undefined && /[A-Za-z0-9_-]/.test(c);
+/**
+ * The kind of callout that a line opens, or null: after any run of quote marks, list markers (`-`, `*`, `+`, `1.`, `1)`)
+ * and spaces, at least one of which must be there, a `[!kind]`. So `> [!note]`, `> > [!note]`, `- > [!note]`, `1. [!x]`
+ * and `>[!x]` all open one. In one pass over the line.
+ */
+function markOf(line) {
+  let i = 0, tokens = 0;
+  for (;;) {
+    while (line[i] === " " || line[i] === "\t") i++;
+    const c = line[i];
+    if (c === ">") { i++; tokens++; continue; }
+    if ((c === "-" || c === "*" || c === "+") && (line[i + 1] === " " || line[i + 1] === "\t")) { i++; tokens++; continue; }
+    if (c >= "0" && c <= "9") {
+      let j = i;
+      while (line[j] >= "0" && line[j] <= "9") j++;
+      if ((line[j] === "." || line[j] === ")") && (line[j + 1] === " " || line[j + 1] === "\t")) { i = j + 1; tokens++; continue; }
+    }
+    break;
+  }
+  if (!tokens || line[i] !== "[" || line[i + 1] !== "!") return null;
+  let j = i + 2;
+  while (isNameChar(line[j])) j++;
+  return j > i + 2 && line[j] === "]" ? line.slice(i + 2, j).toLowerCase() : "";
+}
 /**
  * What of a description the players may read (SPEC §4.2). When it holds callouts `[!read]` (any case) at the first level
- * of quoting, only those, in order, as quotes (a quote that has nested callouts of another kind loses them); otherwise
- * the whole text without its callouts of any kind. A callout ends at the first line that is not quoted, so a lazy
- * continuation line is left out of a read-aloud, and goes with the callout that it follows in the other case. When
- * unsure: less is sent.
+ * of quoting, only those, in order, as quotes; otherwise the whole text without its callouts of any kind. A callout ends
+ * at the first line that is not quoted, so a lazy continuation line is left out of a read-aloud, and goes with the
+ * callout it follows in the other case. A callout inside a read-aloud (of any kind, `[!read]` too), inside a list item,
+ * or inside another quote is taken out with what follows it up to the next blank line. When unsure: less is sent.
  */
 export function readAloud(text, { callouts = false } = {}) {
   const lines = String(text).replace(/\r/g, "").split("\n");
@@ -54,10 +78,9 @@ export function readAloud(text, { callouts = false } = {}) {
       cur = m[1].toLowerCase() === "read" ? { lines: [inner.slice(m[0].length).trim() ? `[!read] ${inner.slice(m[0].length).trim()}` : "[!read]"] } : null;
       if (cur) reads.push(cur);
     } else if (cur) {
-      const nested = deepMark(inner);
-      if (nested !== null && nested !== "read") { skipNested = true; continue; }
-      if (skipNested && QUOTE.test(inner)) continue;
-      skipNested = false;
+      if (!inner.trim()) skipNested = false;
+      else if (skipNested) continue;
+      else if (markOf(inner) !== null) { skipNested = true; continue; }
       cur.lines.push(inner);
     }
   }
@@ -72,7 +95,7 @@ export function readAloud(text, { callouts = false } = {}) {
   let cut = false;
   for (const line of lines) {
     if (!line.trim()) { cut = false; out.push(line); continue; }
-    if (deepMark(line) !== null) { cut = true; continue; }
+    if (markOf(line) !== null || MARK.test(line) && QUOTE.test(line)) { cut = true; continue; }
     if (!cut) out.push(line);
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
@@ -135,7 +158,9 @@ function build(doc, state, options, idsOnly) {
   // ---------- the places the party knows ----------
   const visitedIn = (Array.isArray(st.visited) ? st.visited : []).filter((id) => get(id)?.type === "location" && !get(id).template);
   const here = get(opts.here)?.type === "location" && !get(opts.here).template ? opts.here : null;
-  const K = new Set([...visitedIn, ...(here ? [here] : [])]);
+  // (`assume`, for the DM's screen only: places taken as visited, to prepare them before the party goes in)
+  const assumed = (idsOnly && Array.isArray(opts.assume) ? opts.assume : []).filter((id) => get(id)?.type === "location" && !get(id).template);
+  const K = new Set([...visitedIn, ...assumed, ...(here ? [here] : [])]);
   const bare = new Set();
   for (const id of K) for (const a of rd.ancestors(id)) if (!K.has(a.id) && a.type === "location") bare.add(a.id);
 
@@ -167,11 +192,14 @@ function build(doc, state, options, idsOnly) {
     return flag(`${p.id}:${end}:found`) || (K.has(p[other]) && flag(`${p.id}:${other}:found`))
       || (typeof side.revealed_by === "string" && side.revealed_by !== "other-side" && flag(`${side.revealed_by}:done`));
   };
+  /** an end of a passage counts as known when its place is known and its side is not hidden from there */
+  const endKnown = (p, end) => typeof p[end] === "string" && K.has(p[end]) && visibleFrom(p, end);
+  const bothKnown = (p) => endKnown(p, "a") && endKnown(p, "b");
   const passageSent = (p) => {
     if (!passageMemo.has(p.id)) {
       let ok = false;
       if (p.visibility !== "dm-only" && !((p.visibility === "hidden" || present(p)) && !(found(p.id) || done(p.id))))
-        ok = ["a", "b"].some((e) => typeof p[e] === "string" && K.has(p[e]) && visibleFrom(p, e));
+        ok = endKnown(p, "a") || endKnown(p, "b");
       passageMemo.set(p.id, ok);
     }
     return passageMemo.get(p.id);
@@ -180,11 +208,14 @@ function build(doc, state, options, idsOnly) {
   const known = new Map(), busy = new Set();
   /** the thing o sits in, as the players see it: a known place, a passage that goes out, or a thing that goes out;
    *  what a defeated mob carried is in the mob's place */
-  const holder = (o) => {
+  const holder = (o, self = false) => {
     const p = get(o.parent);
     if (!p || p.template) return null;
     if (p.type === "location") return K.has(p.id) ? p.id : null;
-    if (p.type === "passage") return passageSent(p) ? p.id : null;
+    // on a door: when both its ends count, or the thing itself has been found, taken or shown
+    if (p.type === "passage") return passageSent(p) && (bothKnown(p) || self || seen(o) || shownOf(o) === true) ? p.id : null;
+    // summoned by an event: once it has happened, in its place, if found, taken or shown
+    if (p.type === "event") return done(p.id) && (self || seen(o) || shownOf(o) === true) ? holder(p, true) : null;
     if (p.type === "mob" && done(p.id)) return isKnown(p, true) ? holder(p) : null;
     return isKnown(p, false) ? p.id : null;
   };
@@ -208,7 +239,11 @@ function build(doc, state, options, idsOnly) {
   const things = all.filter((o) => SENDABLE.has(o.type) && isKnown(o, false));
   const sentPassage = new Set(passages.map((p) => p.id)), sentThing = new Set(things.map((o) => o.id));
   const outIds = new Set([...places.map((o) => o.id), ...sentPassage, ...sentThing]);
-  if (idsOnly) return { places: new Set(places.map((o) => o.id)), visited: new Set(K), passages: sentPassage, things: sentThing, ids: outIds };
+  if (idsOnly) {
+    // what no box of the DM's can show: dm-only, a defeated mob, what is in what the players do not know
+    const blocked = new Set(all.filter((o) => SENDABLE.has(o.type) && (o.visibility === "dm-only" || (o.type === "mob" && done(o.id)) || holder(o, true) === null)).map((o) => o.id));
+    return { places: new Set(places.map((o) => o.id)), visited: new Set(K), passages: sentPassage, things: sentThing, ids: outIds, blocked };
+  }
   const outIdsInOrder = new Set(all.filter((o) => outIds.has(o.id)).map((o) => o.id));
   for (const id of outIdsInOrder) rn(id); // in the order of the world, whatever the order the code goes in
 
@@ -224,43 +259,99 @@ function build(doc, state, options, idsOnly) {
     if (!parts.every((x) => ID.test(x))) return null;
     return { parts, known: parts.every((x) => outIds.has(x)), text: `${m[1]}${m[2]}${parts.map(rn).join("/")}${m[4]}` };
   };
-  const text = (s) => {
+  // one pass, with the next `]`, `|`, `)` and line end of each place looked up in tables, so that the time is linear
+  const nextOf = (t, a, b, c) => { const n = t.length, out = new Int32Array(n + 2); out[n] = out[n + 1] = n; for (let i = n - 1; i >= 0; i--) { const ch = t[i]; out[i] = ch === a || ch === b || ch === c ? i : out[i + 1]; } return out; };
+  const linkOnly = (s) => {
     if (typeof s !== "string") return undefined;
-    if (!s.includes("[") && !s.includes("]")) return s;
-    const defs = new Map();
-    let t = s.replace(/^( {0,3}\[)([^\]\n]+)(\]:[ \t]*)(\S+)([^\n]*)(\n?)/gm, (all_, a, label, b, target, rest, nl) => {
-      const r = refOf(target);
-      defs.set(label.toLowerCase(), r);
-      if (!r) return all_;
-      return r.known ? `${a}${label}${b}${r.text}${rest}${nl}` : "";
-    });
-    t = t.replace(/\[\[([^\]\n|]*)(?:\|([^\]\n]*))?\]\]/g, (m, id, label) => {
-      const r = refOf(id.trim());
-      if (!r) return m;
-      return r.known ? `[[${r.parts.map(rn).join("/")}${label === undefined ? "" : `|${label}`}]]` : (label ?? "…");
-    });
-    t = t.replace(/(!?)\[([^\]\n]*)\]\(([^)\n]*)\)/g, (m, bang, label, target) => {
-      const r = refOf(target);
-      if (!r) return m;
-      return r.known ? `${bang}[${label}](${r.text})` : label;
-    });
-    t = t.replace(/\[([^\]\n]*)\]\[([^\]\n]*)\]/g, (m, label, ref) => {
-      const r = defs.get((ref || label).toLowerCase());
-      return r && !r.known ? label : m;
-    });
-    return t;
+    if (!s.includes("[")) return s;
+    const defs = new Map(), kept = [];
+    for (const line of s.split("\n")) {
+      const m = /^( {0,3}\[)([^\]]+)(\]:[ \t]*)(\S+)(.*)$/.exec(line);
+      if (!m || m[4].length > 512) { kept.push(line); continue; }
+      const r = refOf(m[4]);
+      defs.set(m[2].toLowerCase(), r);
+      if (!r) kept.push(line);
+      else if (r.known) kept.push(`${m[1]}${m[2]}${m[3]}${r.text}${m[5]}`);
+    }
+    const t = kept.join("\n"), n = t.length;
+    const A = nextOf(t, "]", "\n", "\n"), B = nextOf(t, "]", "|", "\n"), P = nextOf(t, ")", "\n", "\n"), seenRef = new Map();
+    const ref = (from, to) => { if (to - from > 512) return null; if (!seenRef.has(from)) seenRef.set(from, refOf(t.slice(from, to))); return seenRef.get(from); };
+    let out = "", last = 0, i = 0;
+    while (i < n) {
+      if (t[i] !== "[") { i++; continue; }
+      let rep = null, end = i + 1, bang = false;
+      if (t[i + 1] === "[") {
+        const j = B[i + 2];
+        const sep = t[j] === "|", k = sep ? A[j + 1] : j;
+        if (t[k] === "]" && t[k + 1] === "]" && j - (i + 2) <= 512) {
+          const r = ref(i + 2, j);
+          if (r) { const label = sep ? t.slice(j + 1, k) : undefined; end = k + 2; rep = r.known ? `[[${r.parts.map(rn).join("/")}${label === undefined ? "" : `|${label}`}]]` : (label ?? "…"); bang = !r.known; }
+        }
+      }
+      if (rep === null) {
+        const c = A[i + 1];
+        if (t[c] === "]" && t[c + 1] === "(") {
+          const d = P[c + 2], r = t[d] === ")" ? ref(c + 2, d) : null;
+          if (r) { const label = t.slice(i + 1, c); end = d + 1; rep = r.known ? `[${label}](${r.text})` : label; bang = !r.known; }
+        } else if (t[c] === "]" && t[c + 1] === "[") {
+          const e = A[c + 2];
+          if (t[e] === "]" && e - c <= 256 && c - i <= 4096) {
+            const r = defs.get((t.slice(c + 2, e) || t.slice(i + 1, c)).toLowerCase());
+            if (r && !r.known) { rep = t.slice(i + 1, c); end = e + 1; bang = true; }
+          }
+        }
+      }
+      if (rep === null) { i++; continue; }
+      const cutBang = bang && t[i - 1] === "!" && last <= i - 1; // an image of what is unknown is its words too
+      out += t.slice(last, cutBang ? i - 1 : i) + rep;
+      last = i = end;
+    }
+    return out + t.slice(last);
   };
-  const plain = (s) => (typeof s === "string" ? readAloud(s, { callouts: true }) || undefined : undefined);
-  const readAloudOf = (s) => (typeof s === "string" ? readAloud(s) || undefined : undefined);
+  /** a string that goes out: without its callouts of any kind, and with its links cleaned */
+  const text = (s) => (typeof s === "string" ? linkOnly(readAloud(s, { callouts: true })) || undefined : undefined);
+  /** a description: only its read-aloud, if it has any, links cleaned */
+  const description = (s) => (typeof s === "string" ? linkOnly(readAloud(s)) || undefined : undefined);
   const texts = (list) => (Array.isArray(list) ? list.map(text).filter((x) => x !== undefined) : undefined);
 
   // ---------- shapes ----------
+  /** the plan with every mark that does not go out replaced by the ground around it, worked out from the cells that go out
+   *  (the way the viewer draws a cell that holds an object): the kind that most of its neighbours are, if that is half of them
+   *  or more, else plain floor. Several marks side by side leave each other out. */
   const cleanShape = (shape, legend, terrain) => {
     const underscore = !(older(version, "0.5") && Object.hasOwn(legend || {}, "_"));
     const builtin = (c) => c === "." || c === "#" || c === " " || (c === "_" && underscore);
-    return shape.replace(/\r/g, "").split("\n").map((row) => {
+    const gone = (c) => !builtin(c) && !Object.hasOwn(legend, c) && !Object.hasOwn(terrain, c);
+    const sh = DMShape.parse(shape);
+    const value = new Map(); // "x,y" -> what a mark became
+    // a mark takes the kind that half of the cells around it or more are, among the cells that go out and those already settled
+    const around = (x, y) => {
+      const n = new Map();
+      let plain = 0;
+      for (const dir of sh.dirs) {
+        const [nx, ny] = sh.step(x, y, dir);
+        if (!sh.inside(nx, ny)) continue;
+        let c = sh.at(nx, ny);
+        if (gone(c)) { c = value.get(`${nx},${ny}`); if (c === undefined) continue; } else if (Object.hasOwn(legend, c)) continue;
+        plain++;
+        if (Object.hasOwn(terrain, c) || (c === "_" && underscore)) n.set(c, (n.get(c) || 0) + 1);
+      }
+      const best = [...n].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1))[0];
+      return plain === 0 ? undefined : best && best[1] * 2 >= plain ? best[0] : ".";
+    };
+    // marks in a row settle from their ends in, a round at a time, each round from the one before; what is left is plain floor
+    const marks = [];
+    sh.rows.forEach((r, y) => [...r].forEach((c, x) => { if (gone(c)) marks.push([x, y]); }));
+    for (let todo = marks; todo.length;) {
+      const round = todo.map(([x, y]) => [x, y, around(x, y)]);
+      const next = round.filter(([, , v]) => v === undefined);
+      for (const [x, y, v] of round) if (v !== undefined) value.set(`${x},${y}`, v);
+      if (next.length === todo.length) { for (const [x, y] of next) value.set(`${x},${y}`, "."); break; }
+      todo = next.map(([x, y]) => [x, y]);
+    }
+    return shape.replace(/\r/g, "").split("\n").map((row, y) => {
       const marked = row.startsWith(">");
-      const cells = [...(marked ? row.slice(1) : row)].map((c) => (builtin(c) || Object.hasOwn(legend, c) || Object.hasOwn(terrain, c) ? c : "."));
+      const cells = [...(marked ? row.slice(1) : row)].map((c, x) => (gone(c) ? value.get(`${x},${y}`) : c));
       return (marked ? ">" : "") + cells.join("");
     }).join("\n");
   };
@@ -296,6 +387,12 @@ function build(doc, state, options, idsOnly) {
     return list.length ? list : undefined;
   };
   const groundOut = (g) => { const v = idOf(g); if (v) usedKinds.add(v); return v; };
+  /** whether the mark of `id` stays on the plan of place `o`: a thing that goes out, or a passage that goes out by an end that is this place and counts */
+  const markKept = (o, id) => {
+    if (sentThing.has(id)) return true;
+    const p = sentPassage.has(id) ? get(id) : null;
+    return !!p && ["a", "b"].some((e) => p[e] === o.id && endKnown(p, e));
+  };
   const placeOut = (o) => {
     const full = K.has(o.id);
     const secret = o.visibility === "dm-only" || (!full && o.visibility === "hidden");
@@ -311,12 +408,12 @@ function build(doc, state, options, idsOnly) {
     }
     const legendIn = isObj(o.legend) ? o.legend : {}, terrainIn = isObj(o.terrain) ? o.terrain : {};
     const legend = {}, terrain = {};
-    for (const [g, id] of Object.entries(legendIn)) if ([...g].length === 1 && typeof id === "string" && (sentPassage.has(id) || sentThing.has(id))) legend[g] = rn(id);
+    for (const [g, id] of Object.entries(legendIn)) if ([...g].length === 1 && typeof id === "string" && markKept(o, id)) legend[g] = rn(id);
     for (const [g, k] of Object.entries(terrainIn)) if ([...g].length === 1 && idOf(k)) { terrain[g] = k; usedKinds.add(k); }
     const shape = typeof o.shape === "string" ? cleanShape(o.shape, legend, terrain) : undefined;
     const origin = isObj(o.origin) && nat(o.origin.x) !== undefined && nat(o.origin.y) !== undefined ? { x: o.origin.x, y: o.origin.y } : undefined;
     return pack([["id", rn(o.id)], ["type", "location"], ["name", secret ? undefined : text(o.name)], ["parent", parent],
-      ["description", secret ? undefined : text(readAloudOf(o.description))], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
+      ["description", secret ? undefined : description(o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
       ["site", SITES.has(o.site) ? o.site : undefined], ...frame, ["shape", shape],
       ["legend", shape !== undefined && Object.keys(legend).length ? legend : undefined],
       ["terrain", shape !== undefined && Object.keys(terrain).length ? terrain : undefined],
@@ -326,7 +423,7 @@ function build(doc, state, options, idsOnly) {
 
   // ---------- passages ----------
   const sideOut = (p, end) => {
-    if (!K.has(p[end])) return undefined; // the other end is not known: nothing of its side
+    if (!endKnown(p, end)) return undefined; // an end that does not count: nothing of its side
     const direction = rd.direction(rd.get(p.id), end);
     const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined]]);
     return Object.keys(out).length ? out : undefined;
@@ -346,7 +443,7 @@ function build(doc, state, options, idsOnly) {
       if (!sentPassage.has(o.id)) continue;
       const slot = { id: rn(o.id) };
       const ends = {};
-      for (const e of ["a", "b"]) ends[e] = K.has(o[e]) ? rn(o[e]) : null;
+      for (const e of ["a", "b"]) ends[e] = endKnown(o, e) ? rn(o[e]) : null;
       outObjects.push({ slot, p: o, ends });
     } else if (sentThing.has(o.id)) {
       outObjects.push({ thing: o });
@@ -384,15 +481,15 @@ function build(doc, state, options, idsOnly) {
   const thingOut = (o) => {
     const parent = holder(o);
     const base = [["id", rn(o.id)], ["type", o.type], ["name", text(o.name)], ["parent", rn(parent)]];
-    const desc = ["description", text(readAloudOf(o.description))];
+    const desc = ["description", description(o.description)];
     switch (o.type) {
       case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)]]);
       case "npc": return pack([...base, desc]);
       case "loot": return pack([...base, desc, ["container", text(o.container)],
         ["items", done(o.id) ? itemsOut(o.items) : undefined], ["coins", done(o.id) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)]]);
-      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? text(plain(o.text)) : undefined]]);
-      case "clue": return pack([...base, ["content", text(plain(o.content))],
-        ["targets", Array.isArray(o.targets) ? o.targets.filter(knownTarget).map(rn) : undefined]]);
+      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? text(o.text) : undefined]]);
+      case "clue": return pack([...base, ["content", text(o.content)],
+        ["targets", Array.isArray(o.targets) && o.targets.some(knownTarget) ? o.targets.filter(knownTarget).map(rn) : undefined]]);
       case "trap": return pack([...base, desc]);
       case "fixture": return pack([...base, desc, ["light", lightOut(o.light)]]);
       default: // service

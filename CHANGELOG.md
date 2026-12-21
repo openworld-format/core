@@ -8,6 +8,7 @@ No change to the format.
 - `playerView` sends no word of a passage's author (name, description, side label and description, `length`; `nature` only from the spec's list), and no name or description of a mob. Of a description it sends only the `[!read]` callouts, or the text without callouts when there are none: `readAloud(text)`.
 - Play state `<id>:shown` (the DM's own word on a thing): `false` keeps it out with what is in it, `true` sends it as an ordinary one though `hidden`, `presence`, its container or its type would keep it out. Not in the players' state.
 - `playersSee(doc, state, options)`: the authored ids that go out, for the DM's screen, from the same code as `playerView`.
+- Review fixes: an end of a passage counts as known only when its place is known and its side there is visible or found (a secret door seen from one room is a stand-in at the other, with no mark on that plan); things on a passage and what an event summons are sent only as the README says; removed marks take the ground around them instead of `.`; every string loses its DM callouts (also `kinds[].description`); `readAloud` takes out lazy continuations and callouts in list items; a clue with no known target has no `targets`; the Markdown processing is linear; `playersSee` takes `assume` and gives `blocked`.
 - `placesPassed(routeResult)`: the location ids a journey's route went through.
 - Both are exported by `openworld-core`.
 
