@@ -4,6 +4,7 @@ Shared logic for the [OpenWorld Format](https://openworld.observer) (`.owf`): wh
 
 - **Floor plans** (SPEC §8): parsing text plans on square and hex grids, walls as borders, which edge a door is drawn in and the compass direction it gives.
 - **Reading a world** (SPEC §11, §13): templates resolved, parents and ancestors, inherited attributes, exits of a place, passages leaving a place through its children, clues pointing to something.
+- **Routes** (SPEC §13.10): the quickest way between two places of a hex map, for a traveller with a pace, a slow factor and a way to swim; its cells, distance and time.
 - **YAML folders** (SPEC §14.3): lifting the files of a folder into one `.owf` world.
 
 No dependencies, no DOM, no file system. It is used by the reference [viewer](https://github.com/openworld-format/viewer), [editor](https://github.com/openworld-format/editor) and [validator](https://github.com/openworld-format/validator).
@@ -33,6 +34,10 @@ w.kind("forest");                               // { key, name, moves, color, de
 w.movesOn("greywood");                          // "open" | "difficult" | "wade" | "swim" | "impassable": by its ground
 w.mapOf("greywood-3");                          // the place whose map it is drawn on, through groups (format 0.12)
 w.arrive("greywood", "road-8");                 // the part of a group the party is in, coming from a place
+w.route("ash", "birch", { pace: { size: 24, unit: "mi" }, slow: 2, swim: false }); // the quickest way on a hex map: { map, level, from, to, cells, steps, cost, distance, days }, or null (SPEC §13.10)
+w.routeResult("ash", "birch");                  // { route, reason }: why there is none, "swim", "blocked", "level", "no-map", …
+w.routeMaps("ash");                             // [{ map, level, place }]: the maps the party can travel on from a place, nearest first
+w.routePlaces("region", null, { swim });                      // the places of a map that can be an end: [{ id, group, self, cells, x, y }]
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
 w.surfaceOf("world")?.step(0, 4, "left");       // on a cylinder or a sphere, the cell across a side (format 0.14)

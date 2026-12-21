@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — 2026-12-21
+
+For OWF 0.14.
+
+- Routes (SPEC §13.10, informative): `readWorld(…).route(from, to, traveller)` gives the quickest way between two places of a hex map, `{ map, level, from, to, cells, steps, cost, distance, days }`, or `null`. `traveller` is `{ pace: { size, unit }, slow, swim }`: the pace is optional (without it `days` is null), `slow` is 2 and `swim` false when not given. `cells` run from start to end with `x`, `y` as the map writes them, the `id` of the location holding each, and `shifted`, whether the cell's row is drawn shifted half a cell right (a shape whose first row is marked `>` draws its even rows shifted). A slow factor below 1 or not a number gives no route; a pace that is not above 0 is ignored. A passage with `up` or `down` as the direction of either side is never used.
+- The map is the nearest one both ends have a cell on (going up from each through the places that hold it), on the first level, in the order `levels` declares, where both have a cell. The grid of that map measures the route.
+- A place of several cells ends on its middle cell: of its cells the traveller can enter (`swim` ground only for one who swims), or of all of them when there is none, the one whose centre is nearest the mean of the centres, in one pass over the cells.
+- `routeResult(from, to, traveller)` gives `{ route, reason }`, and `reason` says why there is none: `unknown`, `no-map`, `level` (both have cells on a map, never on one level; it wins over `no-cell`), `not-hex`, `no-cell`, `traveller`, `swim` (a swimmer would have a way) or `blocked`.
+- `routePlaces(map, level, traveller)` lists the places of a map level that can be an end, with the cell a route by that traveller ends on: `[{ id, group, self, cells, x, y }]`.
+- `routeMaps(place)` lists the maps the party can travel on from a place, nearest first: `[{ map, level, place }]`, for each level of a hex map on which the place has a cell and some other place has one.
+
 ## 0.8.0 — 2026-12-20
 
 For OWF 0.14.
