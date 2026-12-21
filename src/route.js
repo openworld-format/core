@@ -204,7 +204,7 @@ export function makeRoutes(w) {
     return out;
   }
 
-  /** the quickest way from the first cell to the last: { cells, steps, cost } or null */
+  /** the quickest way from the first cell to the last: { path, costs, steps, cost } or null */
   function quickest(m, from, to, slow, swim) {
     const enter = m.move.map((mv) => (mv === "open" ? 1 : mv === "difficult" || mv === "wade" ? slow : mv === "swim" && swim ? 1 : Infinity));
     const cost = new Float64Array(m.n).fill(Infinity), steps = new Int32Array(m.n), prev = new Int32Array(m.n).fill(-1), done = new Uint8Array(m.n);
@@ -225,7 +225,9 @@ export function makeRoutes(w) {
     if (!done[to]) return null;
     const path = [];
     for (let u = to; u >= 0; u = prev[u]) path.push(u);
-    return { path: path.reverse(), steps: steps[to], cost: cost[to] };
+    path.reverse();
+    // what each cell costs to enter (§13.10, §13.11): the start costs nothing
+    return { path, costs: path.map((u, k) => (k ? enter[u] : 0)), steps: steps[to], cost: cost[to] };
   }
 
   /** { route, reason }: the route, or null and why not (see `route` in world.js) */
@@ -265,7 +267,8 @@ export function makeRoutes(w) {
     const perDay = !ok || !pace ? null : pace.unit === grid.unit ? pace.size : metres(pace.unit) && metres(grid.unit) ? (pace.size * metres(pace.unit)) / metres(grid.unit) : null;
     return { route: {
       map: M, level, from: a.place, to: b.place,
-      cells: r.path.map((i) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], shifted: m.shifted[i] })),
+      // `cost` and `days`: what the cell costs to enter and the time it takes (not rounded; null without a time), for §13.11
+      cells: r.path.map((i, k) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], shifted: m.shifted[i], cost: r.costs[k], days: perDay ? (r.costs[k] * grid.size) / perDay : null })),
       steps: r.steps, cost: tidy(r.cost),
       distance: ok ? { size: tidy(r.steps * grid.size), unit: grid.unit } : null,
       days: perDay ? tidy((r.cost * grid.size) / perDay) : null,

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0
+
+For OWF 0.15.
+
+- Encounters on a journey (SPEC §10.8 `travel`, §13.11, informative). `readWorld(…).travelTable(id)` gives the table with `travel` that counts in a place (its own, else its group's, else the nearest above; the first in the order of `objects` when a place has several), or null. Worlds that declare a version before 0.15 have none.
+- `encounterRolls(route, { hoursADay, leftover })` lists the rolls a journey makes, with no dice: `{ rolls, leftover, hours, capped, total }`. Each roll is `{ table, step, cell, location, hour }`: `step` is the index in `route.cells` of the cell entered, `hour` the time since the start at which the progress reaches the whole number inside that step. `leftover` is the progress left at the end (0 ≤ leftover < 1; a bad one passed in counts as 0), `hours` the length of the journey. It gives null where the time is unknown (no `grid`, no pace, a pace that does not convert) or `hoursADay` is not above 0. At most 1,000 rolls are listed (`MAX_ENCOUNTER_ROLLS`): `capped` says some were left out and `total` how many there are; the leftover is right all the same.
+- `rollTable(table, { random, used })` makes one roll: the chance, then the table, `{ chance: { roll, on, of } | null, happens, roll, entry, index, reason }`. `random` is a function like `Math.random`, required (no default). `used` holds the indexes of the entries already used, for `sequence` mode, and is not changed. `reason` says why nothing happens: `chance`, `none` (no range holds the result), `used` or `table` (malformed). A malformed table does not throw.
+- `parseChance("1 in 6")` gives `{ on: 1, of: 6 }`, null for a chance that is malformed or has n above m. `rollsAlong(route, options, tableOf)` is `encounterRolls` with the tables given by a function. All are also exported by `openworld-core`, with `MAX_ENCOUNTER_ROLLS`.
+- Routes: each of `route.cells` now has `cost` (what entering it costs, in cells; 0 for the start) and `days` (the time it takes, not rounded; null when the time is unknown). Additive.
+
 ## 0.9.0 — 2026-12-21
 
 For OWF 0.14.

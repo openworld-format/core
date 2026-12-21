@@ -3,6 +3,7 @@
 import "./shape.js";
 import { surface, layOn } from "./surface.js";
 import { makeRoutes } from "./route.js";
+import { makeTravel } from "./travel.js";
 
 const S = globalThis.DMShape;
 
@@ -373,7 +374,12 @@ export function readWorld(doc) {
    *  { route, reason } and `routePlaces(map, level, traveller)` the places that can be an end, `routeMaps(place)` the maps to travel on from one. See route.js. */
   const { route, routeResult, routePlaces, routeMaps } = makeRoutes({ get, up, within, inherit, locationOf, passages, isGroup, mapOf, placedOn, movesOn, kind, shapeOf, surfaceOf, neighbours, wallEdge });
 
+  // ---------- encounters on a journey (§10.8, §13.11, from 0.15) ----------
+  /** `travelTable(id)`: the table with `travel` that counts in a place; `encounterRolls(route, { hoursADay, leftover })`:
+   *  the rolls a journey makes; `rollTable(table, { random, used })`: one roll. See travel.js. */
+  const { travelTable, encounterRolls, rollTable } = makeTravel({ all, up }, !older(version, "0.15"));
+
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
-    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps };
+    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable };
 }
