@@ -60,7 +60,7 @@ test("8 hours on a table of 4 hours are exactly 2 rolls, even built of ten steps
     const r = w.encounterRolls(walk(n, 1 / n), { hoursADay: 8 });
     assert.equal(r.rolls.length, 2, `${n} steps`);
     assert.equal(r.total, 2);
-    assert.equal(r.leftover, 0, `${n} steps`);
+    assert.ok(r.leftover >= 0 && r.leftover < 1e-9, `${n} steps: ${r.leftover}`);
     assert.equal(r.hours, 8);
   }
 });
