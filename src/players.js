@@ -341,24 +341,25 @@ function build(doc, state, options, idsOnly) {
     const plainRows = shape.replace(/\r/g, "").split("\n").map((row) => (row.startsWith(">") ? row.slice(1) : row));
     if (!plainRows.some((row) => [...row].some(gone))) return shape.replace(/\r/g, "");
     const sh = DMShape.parse(shape);
-    const W = Math.max(1, ...sh.rows.map((r) => [...r].length)) + 2;
+    const grid = sh.rows.map((r) => Array.from(r));
+    const W = grid.reduce((m, r) => Math.max(m, r.length), 1) + 2;
     const keyOf = (x, y) => y * W + x;
-    const index = new Map(), where = []; // key -> number of the mark, and back
-    sh.rows.forEach((r, y) => [...r].forEach((c, x) => { if (gone(c)) { index.set(keyOf(x, y), where.length); where.push([x, y]); } }));
-    const M = where.length;
+    const index = new Int32Array((grid.length + 2) * W).fill(-1), wx = [], wy = []; // key -> number of the mark, and back
+    grid.forEach((r, y) => r.forEach((c, x) => { if (gone(c)) { index[keyOf(x, y)] = wx.length; wx.push(x); wy.push(y); } }));
+    const M = wx.length;
     // what is around each mark, once: the cells that go out (`fixed`: their glyphs, marks of the legend left out) and the
     // marks that are removed too (their numbers)
     const D = sh.dirs.length;
     const fixedN = new Int8Array(M), fixedT = new Array(M).fill(null), next = new Int32Array(M * D).fill(-1);
     const isGround = (c) => Object.hasOwn(terrain, c) || (c === "_" && underscore);
     for (let i = 0; i < M; i++) {
-      const [x, y] = where[i];
+      const x = wx[i], y = wy[i];
       let d = 0;
       for (const dir of sh.dirs) {
         const [nx, ny] = sh.step(x, y, dir);
         if (!sh.inside(nx, ny)) continue;
         const c = sh.at(nx, ny);
-        if (gone(c)) next[i * D + d++] = index.get(keyOf(nx, ny));
+        if (gone(c)) next[i * D + d++] = index[keyOf(nx, ny)];
         else if (!Object.hasOwn(legend, c)) { fixedN[i]++; if (isGround(c)) (fixedT[i] ||= []).push(c); }
       }
     }
@@ -402,7 +403,7 @@ function build(doc, state, options, idsOnly) {
     for (let i = 0; i < M; i++) if (value[i] === undefined) value[i] = ".";
     return shape.replace(/\r/g, "").split("\n").map((row, y) => {
       const marked = row.startsWith(">");
-      const cells = [...(marked ? row.slice(1) : row)].map((c, x) => (gone(c) ? value[index.get(keyOf(x, y))] : c));
+      const cells = [...(marked ? row.slice(1) : row)].map((c, x) => (gone(c) ? value[index[keyOf(x, y)]] : c));
       return (marked ? ">" : "") + cells.join("");
     }).join("\n");
   };
