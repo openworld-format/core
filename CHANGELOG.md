@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0
+## 0.11.0 — 2026-12-21
 
 No change to the format.
 
