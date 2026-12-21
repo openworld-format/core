@@ -11,7 +11,7 @@ const tidy = (v) => Math.round(v * 1e9) / 1e9;
 /** the units that convert into one another (§13.10), in metres */
 const METRES = { ft: 0.3048, mi: 5280 * 0.3048, m: 1, km: 1000 };
 // the geometry of a flat map's rows, plain and shifted (Appendix B); a cell takes the one its own row is drawn in
-const PLAIN = S.grid(true, () => false), SHIFTED = S.grid(true, () => true);
+const PLAIN = S.grid(true, () => false), SHIFTED = S.grid(true, () => true), SQUARE = S.grid(false);
 const mod = (n, m) => ((n % m) + m) % m;
 const validGrid = (g) => !!g && Number.isFinite(g.size) && g.size > 0 && typeof g.unit === "string" && g.unit !== "";
 
@@ -45,12 +45,15 @@ function heap() {
 
 /** the routes of a world. `w` is what readWorld knows: get, up, within, inherit, locationOf, version,
  *  passages, bounded, isGroup, mapOf, placedOn, groundOf, movesOn, kind, shapeOf, surfaceOf,
- *  neighbours, wallEdge, levels. Returns { route, routeResult, routePlaces, routeMaps }. */
+ *  neighbours, wallEdge, levels. Returns { route, routeResult, routePlaces, routeMaps, plan }, `plan` being what light.js shares. */
 export function makeRoutes(w) {
   const maps = new Map();
   const middles = new Map();
   const hexes = new Map();
   const nbSets = new Map();
+
+  /** the geometry (Appendix B) of cell i of a flat plan: its row's, plain or shifted, or the square one */
+  const gridOf = (m, i) => (m.hex ? (m.shifted[i] ? SHIFTED : PLAIN) : SQUARE);
 
   /** a location's own shape on its own map: where it is placed does not move it */
   const ownShape = (id) => { const o = w.get(id); return o?.shape ? (o.origin ? S.parse(o.shape) : w.shapeOf(id)) : null; };
@@ -69,13 +72,12 @@ export function makeRoutes(w) {
     if (maps.has(key)) return maps.get(key);
     const sf = w.surfaceOf(M), own = ownShape(M), placed = w.placedOn(M).filter((o) => !o.template && (o.level ?? null) === level);
     const shapes = new Map(); // holder id -> its shape
-    const hex = isHex(M);
-    const out = { M, level, sf, hex, n: 0, x: [], y: [], shifted: [], holder: [], glyph: [], move: [], index: new Map(), byHolder: new Map(), nb: null, adj: null };
+    const hex = isHex(M), dirs = hex ? DIRS : S.GRID, K = dirs.length; // a plan is square or hex, never both (§8.6)
+    const out = { M, level, sf, hex, dirs, k: K, n: 0, x: [], y: [], shifted: [], holder: [], glyph: [], move: [], index: new Map(), byHolder: new Map(), nb: null, adj: null };
     maps.set(key, out);
-    if (!hex) return out;
     const found = new Map(); // "x,y" -> { x, y, holder, glyph }
     const take = (sh, id, ox, oy) => {
-      if (!sh?.hex) return;
+      if (!sh || sh.hex !== hex) return;
       shapes.set(id, sh);
       for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) {
         if (!sh.inside(x, y)) continue;
@@ -95,42 +97,49 @@ export function makeRoutes(w) {
       const o = w.get(c.holder), t = c.glyph !== S.ROAD && o.terrain && Object.hasOwn(o.terrain, c.glyph) ? w.kind(o.terrain[c.glyph])?.moves : null;
       out.move.push(t || w.movesOn(c.holder));
     });
-    // the neighbour across each side: nb[i * 6 + d], or -1
-    out.nb = new Int32Array(out.n * 6).fill(-1);
-    for (let i = 0; i < out.n; i++) DIRS.forEach((d, k) => {
-      const c = sf ? sf.step(out.x[i], out.y[i], d) : (out.shifted[i] ? SHIFTED : PLAIN).step(out.x[i], out.y[i], d), j = c && out.index.get(c.join());
-      if (j !== undefined && j !== null) out.nb[i * 6 + k] = j;
+    // the neighbour across each side: nb[i * k + d], or -1
+    out.nb = new Int32Array(out.n * K).fill(-1);
+    for (let i = 0; i < out.n; i++) dirs.forEach((d, k) => {
+      const c = sf ? sf.step(out.x[i], out.y[i], d) : gridOf(out, i).step(out.x[i], out.y[i], d), j = c && out.index.get(c.join());
+      if (j !== undefined && j !== null) out.nb[i * K + k] = j;
     });
     // passages drawn in a side of a cell (§8.7): "cell|side" -> [{ p, end }]
     const drawn = new Map();
     for (const p of w.passages) for (const end of ["a", "b"]) {
       const h = p[end], cells = out.byHolder.get(h);
       if (!cells || !shapes.has(h)) continue;
-      const g = S.glyphFor(w.get(h).legend, p.id), edge = g && w.wallEdge(p, end), k = DIRS.indexOf(edge);
+      const g = S.glyphFor(w.get(h).legend, p.id), edge = g && w.wallEdge(p, end), k = dirs.indexOf(edge);
       if (k < 0) continue;
       for (const i of cells) if (out.glyph[i] === g) { const at = `${i}|${k}`; if (!drawn.has(at)) drawn.set(at, []); drawn.get(at).push({ p, end }); }
     }
     // the directed steps that can be taken, by cell; walls are borders (§8.3)
     const joins = (end, holder) => (holder === M ? end === M : end === holder || w.within(end, holder));
-    // whether passage p can be taken from the cell held by `hi`, where its end `here` is, to the one held by `hj`
-    const usable = (p, here, hi, hj) => {
-      const there = here === "a" ? "b" : "a";
-      const goes = (side) => side?.direction === "up" || side?.direction === "down"; // never used (§13.10)
-      return !goes(p.side_a) && !goes(p.side_b) && joins(p[here], hi) && joins(p[there], hj) && p.side_a?.visibility !== "hidden" && p.side_b?.visibility !== "hidden"
-        && (p.length === undefined || p.length === null) && ((p.flow || "both") === "both" || p.flow === `${here}-to-${there}`);
-    };
     const other = (end) => (end === "a" ? "b" : "a");
+    // whether passage p, whose end `here` is where the first cell is, joins the cell held by `hi` to the one held by `hj`
+    // as §13.10 asks of a step across a side: its ends are in (or within) the two places, it is not `up` or `down`, it has no `length`
+    const joined = (p, here, hi, hj) => {
+      const goes = (side) => side?.direction === "up" || side?.direction === "down"; // never used (§13.10)
+      return !goes(p.side_a) && !goes(p.side_b) && joins(p[here], hi) && joins(p[here === "a" ? "b" : "a"], hj) && (p.length === undefined || p.length === null);
+    };
+    // the passages that join cell i to its neighbour j across side k, drawn in this side or in the one facing it: [{ p, here }],
+    // `here` the end of p at cell i. Whether they can be used (flow, hidden, open) is for the caller.
+    out.across = (i, k, j) => {
+      const list = [], hi = out.holder[i], hj = out.holder[j];
+      // a passage drawn on this side of the cell, or on the side of the other cell that faces it
+      for (const { p, end } of drawn.get(`${i}|${k}`) || []) if (joined(p, end, hi, hj)) list.push({ p, here: end });
+      for (let k2 = 0; k2 < K; k2++) if (out.nb[j * K + k2] === i)
+        for (const { p, end } of drawn.get(`${j}|${k2}`) || []) if (joined(p, other(end), hi, hj)) list.push({ p, here: other(end) });
+      return list;
+    };
+    /** whether a step can be taken through passage p from its end `here` (§13.10): no hidden side, and `flow` allows it */
+    const stepOk = (p, here) => p.side_a?.visibility !== "hidden" && p.side_b?.visibility !== "hidden" && ((p.flow || "both") === "both" || p.flow === `${here}-to-${other(here)}`);
+    out.neighbourSet = neighbourSet;
     out.adj = Array.from({ length: out.n }, () => []);
-    for (let i = 0; i < out.n; i++) for (let k = 0; k < 6; k++) {
-      const j = out.nb[i * 6 + k];
+    for (let i = 0; i < out.n; i++) for (let k = 0; k < K; k++) {
+      const j = out.nb[i * K + k];
       if (j < 0) continue;
       const hi = out.holder[i], hj = out.holder[j];
-      let ok = hi === hj || (hi !== M && hj !== M && neighbourSet(hi).has(hj));
-      // a passage drawn on this side of the cell, or on the side of the other cell that faces it
-      for (const { p, end } of drawn.get(`${i}|${k}`) || []) ok = ok || usable(p, end, hi, hj);
-      for (let k2 = 0; k2 < 6 && !ok; k2++) if (out.nb[j * 6 + k2] === i)
-        for (const { p, end } of drawn.get(`${j}|${k2}`) || []) ok = ok || usable(p, other(end), hi, hj);
-      if (ok) out.adj[i].push(j);
+      if (hi === hj || (hi !== M && hj !== M && neighbourSet(hi).has(hj)) || out.across(i, k, j).some(({ p, here }) => stepOk(p, here))) out.adj[i].push(j);
     }
     return out;
   }
@@ -138,7 +147,7 @@ export function makeRoutes(w) {
   /** the centre of cell i of a map, as a point (§13.10): Appendix B's on a flat map; on a cylinder or a sphere, in space */
   const point = (m, i) => {
     if (m.sf) return m.sf.position(m.x[i], m.y[i]);
-    const [cx, cy] = (m.shifted[i] ? SHIFTED : PLAIN).centre(m.x[i], m.y[i]);
+    const [cx, cy] = gridOf(m, i).centre(m.x[i], m.y[i]);
     return [cx, cy, 0];
   };
 
@@ -146,11 +155,11 @@ export function makeRoutes(w) {
    *  all of them, the one whose centre is nearest to the mean of the centres of that set; ties, within 1e-9 of
    *  a cell, to the lowest row, then column. `all` are indexes into the map, in order of row and column; `key`
    *  names the place on its map level. One pass over the cells. */
-  function middle(m, all, swim, key) {
-    const can = all.filter((c) => m.move[c] === "open" || m.move[c] === "difficult" || m.move[c] === "wade" || (swim && m.move[c] === "swim"));
+  function middle(m, all, swim, key, every = false) {
+    const can = every ? all : all.filter((c) => m.move[c] === "open" || m.move[c] === "difficult" || m.move[c] === "wade" || (swim && m.move[c] === "swim"));
     const cells = can.length ? can : all;
     if (cells.length === 1) return cells[0];
-    const ck = `${swim ? "swim" : "walk"}|${m.level ?? ""}|${m.M}|${key}`;
+    const ck = `${every ? "every" : swim ? "swim" : "walk"}|${m.level ?? ""}|${m.M}|${key}`;
     if (middles.has(ck)) return middles.get(ck);
     const mean = [0, 0, 0];
     for (const c of cells) point(m, c).forEach((v, k) => { mean[k] += v; });
@@ -204,7 +213,7 @@ export function makeRoutes(w) {
     return out;
   }
 
-  /** the quickest way from the first cell to the last: { cells, steps, cost } or null */
+  /** the quickest way from the first cell to the last: { path, costs, steps, cost } or null */
   function quickest(m, from, to, slow, swim) {
     const enter = m.move.map((mv) => (mv === "open" ? 1 : mv === "difficult" || mv === "wade" ? slow : mv === "swim" && swim ? 1 : Infinity));
     const cost = new Float64Array(m.n).fill(Infinity), steps = new Int32Array(m.n), prev = new Int32Array(m.n).fill(-1), done = new Uint8Array(m.n);
@@ -225,7 +234,9 @@ export function makeRoutes(w) {
     if (!done[to]) return null;
     const path = [];
     for (let u = to; u >= 0; u = prev[u]) path.push(u);
-    return { path: path.reverse(), steps: steps[to], cost: cost[to] };
+    path.reverse();
+    // what each cell costs to enter (§13.10, §13.11): the start costs nothing
+    return { path, costs: path.map((u, k) => (k ? enter[u] : 0)), steps: steps[to], cost: cost[to] };
   }
 
   /** { route, reason }: the route, or null and why not (see `route` in world.js) */
@@ -265,7 +276,8 @@ export function makeRoutes(w) {
     const perDay = !ok || !pace ? null : pace.unit === grid.unit ? pace.size : metres(pace.unit) && metres(grid.unit) ? (pace.size * metres(pace.unit)) / metres(grid.unit) : null;
     return { route: {
       map: M, level, from: a.place, to: b.place,
-      cells: r.path.map((i) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], shifted: m.shifted[i] })),
+      // `cost` and `days`: what the cell costs to enter and the time it takes (not rounded; null without a time), for §13.11
+      cells: r.path.map((i, k) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], shifted: m.shifted[i], cost: r.costs[k], days: perDay ? (r.costs[k] * grid.size) / perDay : null })),
       steps: r.steps, cost: tidy(r.cost),
       distance: ok ? { size: tidy(r.steps * grid.size), unit: grid.unit } : null,
       days: perDay ? tidy((r.cost * grid.size) / perDay) : null,
@@ -288,5 +300,7 @@ export function makeRoutes(w) {
   }
 
   const route = (fromId, toId, traveller) => routeResult(fromId, toId, traveller).route;
-  return { route, routeResult, routePlaces, routeMaps };
+  // what the light of a plan (light.js) shares with routes: the assembled level, its middle cells, its geometry
+  const plan = { mapOn, isHex, middle, gridOf, METRES, validGrid };
+  return { route, routeResult, routePlaces, routeMaps, plan };
 }
