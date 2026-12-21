@@ -10,6 +10,8 @@ import { opaque, deepFreeze, randomState, oracle, decide, mutate, MUTATIONS, con
 
 const schema = JSON.parse(readFileSync(SCHEMA_URL));
 const view = (g, s, rename = opaque) => playerView(g.doc, s.state, { here: s.here, rename });
+/** the rounds of random states of each leak test; OWF_ROUNDS=20 npm test runs twenty times as many */
+const MORE = Math.max(1, Number(process.env.OWF_ROUNDS) || 1);
 const WORLDS = [[1, false], [2, true], [3, false], [4, true], [5, false], [6, true]];
 
 // ---------- the schema: a new attribute fails here until somebody decides ----------
@@ -75,25 +77,25 @@ test("the generated worlds use every attribute of every type, so that the canary
 
 // ---------- the canary ----------
 
-const hasNumber = (text, v) => new RegExp(`(?<![0-9])${v}(?![0-9])`).test(text);
 
 test("canary: no marker of what is unknown comes out, and the expected ones do, over random states", () => {
   let sentThings = 0, hiddenThings = 0;
   for (const [seed, hex] of WORLDS) {
     const g = genWorld(seed, { hex });
     const r = rng(seed * 101);
-    for (let round = 0; round < 40; round++) {
+    for (let round = 0; round < 40 * MORE; round++) {
       const s = randomState(g, r, { rooms: [0.15, 0.5, 0.9][round % 3], flags: [0.1, 0.4, 0.8][round % 3] });
       const o = oracle(g.doc, s.state, s.here);
       for (const rename of [opaque, (id) => id]) {
         const v = playerView(g.doc, s.state, { here: s.here, rename });
         const text = JSON.stringify(v);
         const opaqueRun = rename === opaque;
+        const inText = new Set(text.match(/zq\d+zk?/g)), numsInText = new Set((text.match(/(?<![0-9])7\d{5}(?![0-9])/g) || []).map(Number));
         // the ids: none of the authored ones when they are renamed; none of an unknown thing's otherwise
         const sentId = (id) => (id === undefined ? false : o.K.has(id) || o.bare.has(id) || (o.by.get(id)?.type === "passage" ? o.passage(o.by.get(id)) : o.thing(o.by.get(id))));
         for (const [marker, { id, path }] of g.reg) {
           const obj = o.by.get(id);
-          const present = text.includes(marker);
+          const present = inText.has(marker);
           if (path === "id") {
             if (!obj) { if (opaqueRun) assert.ok(!present, `the level key ${marker} came out through the rename`); continue; } // a level key
             if (opaqueRun) assert.ok(!present, `the id ${marker} of ${id} came out through the rename`);
@@ -120,7 +122,7 @@ test("canary: no marker of what is unknown comes out, and the expected ones do, 
           const obj = o.by.get(id);
           const sent = obj && !obj.template && (obj.type === "passage" ? o.passage(obj) : o.thing(obj));
           const allowed = path.startsWith("loot.coins") && sent && s.state.flags[`${id}:done`];
-          assert.equal(hasNumber(text, value), !!allowed, `the number of ${path} of ${id}`);
+          assert.equal(numsInText.has(value), !!allowed, `the number of ${path} of ${id}`);
         }
         hiddenThings += g.doc.objects.length;
       }
@@ -164,7 +166,7 @@ test("indistinguishability: change what the players do not know, and the view do
   for (const [seed, hex] of WORLDS) {
     const g = genWorld(seed + 50, { hex });
     const r = rng(seed * 7);
-    for (let round = 0; round < 30; round++) {
+    for (let round = 0; round < 30 * MORE; round++) {
       const s = randomState(g, r, { rooms: [0.2, 0.5, 0.8][round % 3], flags: [0.1, 0.4, 0.8][round % 3] });
       for (const rename of [opaque, (id) => id]) {
         const before = JSON.stringify(playerView(g.doc, s.state, { here: s.here, rename }));
@@ -189,7 +191,7 @@ test("indistinguishability: every mutation is tried on its own, in every world",
   for (const [seed, hex] of WORLDS) {
     const g = genWorld(seed + 80, { hex });
     const r = rng(seed);
-    for (let round = 0; round < 12; round++) {
+    for (let round = 0; round < 12 * MORE; round++) {
       const s = randomState(g, r, { rooms: 0.4, flags: 0.3 });
       const before = JSON.stringify(view(g, s));
       for (const kind of MUTATIONS) {
@@ -211,7 +213,7 @@ test("growing: finding more never changes or removes what was sent, but for a de
   for (const [seed, hex] of WORLDS) {
     const g = genWorld(seed + 20, { hex });
     const r = rng(seed * 13);
-    for (let round = 0; round < 15; round++) {
+    for (let round = 0; round < 15 * MORE; round++) {
       let s = randomState(g, r, { rooms: 0.15, flags: 0.05 });
       delete s.state.flags.leftover;
       for (const k of Object.keys(s.state.flags)) if (k.endsWith(":open") || k.endsWith(":lit")) delete s.state.flags[k];
@@ -239,7 +241,7 @@ test("identity and opaque renames give the same view, up to ids; an object keeps
   const r = rng(5);
   const ids = new Set(g.doc.objects.map((o) => o.id));
   for (const o of g.doc.objects) for (const l of o.levels ?? []) ids.add(l.key);
-  for (let round = 0; round < 25; round++) {
+  for (let round = 0; round < 25 * MORE; round++) {
     const s = randomState(g, r, { rooms: 0.5, flags: 0.5 });
     const a = playerView(g.doc, s.state, { here: s.here }), b = playerView(g.doc, s.state, { here: s.here, rename: opaque });
     const back = (str) => {

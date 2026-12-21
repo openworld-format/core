@@ -56,6 +56,21 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 `import "openworld-core/shape"` alone defines `globalThis.DMShape`; the same file also works as a classic `<script>`.
 
+## What the players may see
+
+`playerView(doc, state, { here, rename })` gives a new world holding only what the party knows, and the play state cut the same way: `{ world, state: { visited, flags, night }, here }`. `doc` is the world as `readWorld` takes it, `state` the play state of SPEC Appendix A, `here` the id of the party's place. It is the boundary a relay sends across, so it is built by allowlist (each type names the attributes that go out; anything else, today's or tomorrow's, stays out), is pure, and gives the same bytes for the same input. The inputs are not changed.
+
+- `rename(id)` gives the id the players see (default: the same). It is called once for each id that goes out, and for the keys of the levels that go out, never for anything else, and must give one id per input. Use opaque ids when authored ones are descriptive.
+- **Places**: the visited ones and `here` go out whole (name, description, conditions, light, ground, terrain, site, plan cleaned of what they do not know, legend, origin, level, footprint); their ancestors as bare containers (no description, no plan; a `dm-only` or `hidden` ancestor without its name). A place never visited leaves no trace.
+- **Things** in a known place go out when visible, or found (`<id>:found`); `dm-only` never; an object with `presence` only once found; a thing inside another thing only once found or taken itself; npc and mob: name and description (a defeated mob, `:done`, is gone, and what it carried and was taken is in its place); loot: name, description, container, and `items` and `coins` once taken; document: once given; clue: once found or seen, with the targets they know; trap: once found, triggered or disarmed, without effect or checks; fixture, service as the spec says. Events and encounter tables never.
+- **Passages** go out when an end is a known place and the side there is not hidden (or was found from a known end, or revealed). A hidden one is a plain wall on the plan. An end that is not known is a **stand-in**, one for each side of each passage: `{ id, type: "location", parent: <the root>, unknown: true }`, with no name and no shape, an id made from the passage's new id and nothing of the place. `readWorld` reads it (`isUnknown(id)`; `placesIn` skips it, so entry rooms are never stand-ins); a viewer should not list it as a place. The known side's `direction` is written from the full map. `closure` is `open` or `closed` (locked and barred are closed; `<passage>:open` applies); no lock, key, flow, or length unless both ends are known.
+- **State**: `visited` (known places, `here` included), `night`, and of the sent things only `:found`, `:done`, `:disarmed`, `:lit` and, for passages, `:open`.
+- **Markdown**: a link or `[[wiki link]]` whose target is an id (`#id`, `id`, `owf:id`, `#place/thing`) becomes its plain words when the id is not sent, and is renamed when it is.
+
+`placesPassed(routeResult)` lists the location ids a journey's route went through, once each, in order, for a viewer to mark as visited.
+
+What no function can know: names and descriptions say what their authors wrote. A name such as "Secret vault" on something that goes out, or a description that tells where a door leads, goes out as written.
+
 ## Format versions
 
 This package follows OpenWorld Format 0.15. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.

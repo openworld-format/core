@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0
+
+No change to the format.
+
+- `playerView(doc, state, { here, rename })`: what the players may see of a world, and the play state cut the same way, `{ world, state, here }`. Built by allowlist, pure and deterministic; places the party has not visited, secrets not yet found, creatures' statistics, notes, checks and everything unknown leave no trace. Passages to unknown places end in one opaque stand-in per side, `{ id, type: "location", parent, unknown: true }`, which `readWorld` accepts: `isUnknown(id)` tells it, and `placesIn`, so entry rooms and `arrive`, skip it. See the README.
+- `placesPassed(routeResult)`: the location ids a journey's route went through.
+- Both are exported by `openworld-core`.
+
 ## 0.10.0 — 2026-12-21
 
 For OWF 0.15.
