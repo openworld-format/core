@@ -66,7 +66,7 @@ function markOf(line) {
  * callout it follows in the other case. A callout inside a read-aloud (of any kind, `[!read]` too), inside a list item,
  * or inside another quote is taken out with what follows it up to the next blank line. When unsure: less is sent.
  */
-export function readAloud(text, { callouts = false } = {}) {
+export function readAloud(text, { callouts = false, keepRead = false } = {}) {
   const lines = String(text).replace(/\r/g, "").split("\n");
   const reads = [];
   let cur = null, skipNested = false;
@@ -92,9 +92,15 @@ export function readAloud(text, { callouts = false } = {}) {
     }).join("\n\n");
   }
   const out = [];
-  let cut = false;
+  let cut = false, inRead = false;
   for (const line of lines) {
-    if (!line.trim()) { cut = false; out.push(line); continue; }
+    if (!line.trim()) { cut = false; inRead = false; out.push(line); continue; }
+    if (keepRead && QUOTE.test(line)) {
+      const inner = unquote(line), m = MARK.exec(inner);
+      if (m && m[1].toLowerCase() === "read") { inRead = true; cut = false; out.push(line); continue; }
+      if (inRead && !m && markOf(inner) === null) { out.push(line); continue; }
+      inRead = false;
+    }
     if (markOf(line) !== null || MARK.test(line) && QUOTE.test(line)) { cut = true; continue; }
     if (!cut) out.push(line);
   }
@@ -208,7 +214,13 @@ function build(doc, state, options, idsOnly) {
   const known = new Map(), busy = new Set();
   /** the thing o sits in, as the players see it: a known place, a passage that goes out, or a thing that goes out;
    *  what a defeated mob carried is in the mob's place */
+  const holding = new Set();
   const holder = (o, self = false) => {
+    if (holding.has(o.id)) return null; // a loop of parents
+    holding.add(o.id);
+    try { return holderOf(o, self); } finally { holding.delete(o.id); }
+  };
+  const holderOf = (o, self) => {
     const p = get(o.parent);
     if (!p || p.template) return null;
     if (p.type === "location") return K.has(p.id) ? p.id : null;
@@ -257,7 +269,8 @@ function build(doc, state, options, idsOnly) {
     try { token = decodeURIComponent(token); } catch { return null; }
     const parts = token.split("/");
     if (!parts.every((x) => ID.test(x))) return null;
-    return { parts, known: parts.every((x) => outIds.has(x)), text: `${m[1]}${m[2]}${parts.map(rn).join("/")}${m[4]}` };
+    const known = parts.every((x) => outIds.has(x));
+    return { parts, known, text: known ? `${m[1]}${m[2]}${parts.map(rn).join("/")}${m[4]}` : "" };
   };
   // one pass, with the next `]`, `|`, `)` and line end of each place looked up in tables, so that the time is linear
   const nextOf = (t, a, b, c) => { const n = t.length, out = new Int32Array(n + 2); out[n] = out[n + 1] = n; for (let i = n - 1; i >= 0; i--) { const ch = t[i]; out[i] = ch === a || ch === b || ch === c ? i : out[i + 1]; } return out; };
@@ -310,6 +323,8 @@ function build(doc, state, options, idsOnly) {
   };
   /** a string that goes out: without its callouts of any kind, and with its links cleaned */
   const text = (s) => (typeof s === "string" ? linkOnly(readAloud(s, { callouts: true })) || undefined : undefined);
+  /** a text that may hold read-aloud callouts (a clue's content, a document's text, a kind's description): those stay, the others go */
+  const body = (s) => (typeof s === "string" ? linkOnly(readAloud(s, { callouts: true, keepRead: true })) || undefined : undefined);
   /** a description: only its read-aloud, if it has any, links cleaned */
   const description = (s) => (typeof s === "string" ? linkOnly(readAloud(s)) || undefined : undefined);
   const texts = (list) => (Array.isArray(list) ? list.map(text).filter((x) => x !== undefined) : undefined);
@@ -318,40 +333,76 @@ function build(doc, state, options, idsOnly) {
   /** the plan with every mark that does not go out replaced by the ground around it, worked out from the cells that go out
    *  (the way the viewer draws a cell that holds an object): the kind that most of its neighbours are, if that is half of them
    *  or more, else plain floor. Several marks side by side leave each other out. */
-  const cleanShape = (shape, legend, terrain) => {
-    const underscore = !(older(version, "0.5") && Object.hasOwn(legend || {}, "_"));
+  const cleanShape = (shape, legend, terrain, legendAll) => {
+    const underscore = !(older(version, "0.5") && Object.hasOwn(legendAll || {}, "_"));
     const builtin = (c) => c === "." || c === "#" || c === " " || (c === "_" && underscore);
-    const gone = (c) => !builtin(c) && !Object.hasOwn(legend, c) && !Object.hasOwn(terrain, c);
+    const goneMemo = new Map();
+    const gone = (c) => { let g = goneMemo.get(c); if (g === undefined) { g = !builtin(c) && !Object.hasOwn(legend, c) && !Object.hasOwn(terrain, c); goneMemo.set(c, g); } return g; };
+    const plainRows = shape.replace(/\r/g, "").split("\n").map((row) => (row.startsWith(">") ? row.slice(1) : row));
+    if (!plainRows.some((row) => [...row].some(gone))) return shape.replace(/\r/g, "");
     const sh = DMShape.parse(shape);
-    const value = new Map(); // "x,y" -> what a mark became
-    // a mark takes the kind that half of the cells around it or more are, among the cells that go out and those already settled
-    const around = (x, y) => {
-      const n = new Map();
-      let plain = 0;
+    const W = Math.max(1, ...sh.rows.map((r) => [...r].length)) + 2;
+    const keyOf = (x, y) => y * W + x;
+    const index = new Map(), where = []; // key -> number of the mark, and back
+    sh.rows.forEach((r, y) => [...r].forEach((c, x) => { if (gone(c)) { index.set(keyOf(x, y), where.length); where.push([x, y]); } }));
+    const M = where.length;
+    // what is around each mark, once: the cells that go out (`fixed`: their glyphs, marks of the legend left out) and the
+    // marks that are removed too (their numbers)
+    const D = sh.dirs.length;
+    const fixedN = new Int8Array(M), fixedT = new Array(M).fill(null), next = new Int32Array(M * D).fill(-1);
+    const isGround = (c) => Object.hasOwn(terrain, c) || (c === "_" && underscore);
+    for (let i = 0; i < M; i++) {
+      const [x, y] = where[i];
+      let d = 0;
       for (const dir of sh.dirs) {
         const [nx, ny] = sh.step(x, y, dir);
         if (!sh.inside(nx, ny)) continue;
-        let c = sh.at(nx, ny);
-        if (gone(c)) { c = value.get(`${nx},${ny}`); if (c === undefined) continue; } else if (Object.hasOwn(legend, c)) continue;
-        plain++;
-        if (Object.hasOwn(terrain, c) || (c === "_" && underscore)) n.set(c, (n.get(c) || 0) + 1);
+        const c = sh.at(nx, ny);
+        if (gone(c)) next[i * D + d++] = index.get(keyOf(nx, ny));
+        else if (!Object.hasOwn(legend, c)) { fixedN[i]++; if (isGround(c)) (fixedT[i] ||= []).push(c); }
       }
-      const best = [...n].sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1))[0];
-      return plain === 0 ? undefined : best && best[1] * 2 >= plain ? best[0] : ".";
-    };
-    // marks in a row settle from their ends in, a round at a time, each round from the one before; what is left is plain floor
-    const marks = [];
-    sh.rows.forEach((r, y) => [...r].forEach((c, x) => { if (gone(c)) marks.push([x, y]); }));
-    for (let todo = marks; todo.length;) {
-      const round = todo.map(([x, y]) => [x, y, around(x, y)]);
-      const next = round.filter(([, , v]) => v === undefined);
-      for (const [x, y, v] of round) if (v !== undefined) value.set(`${x},${y}`, v);
-      if (next.length === todo.length) { for (const [x, y] of next) value.set(`${x},${y}`, "."); break; }
-      todo = next.map(([x, y]) => [x, y]);
     }
+    const value = new Array(M); // what each mark became
+    // a mark takes the kind that half of the cells around it or more are, among the cells that go out and those already settled
+    const kinds = [], counts = [];
+    const decide = (i) => {
+      kinds.length = 0; counts.length = 0;
+      let plain = fixedN[i];
+      const count = (c) => { const at = kinds.indexOf(c); if (at < 0) { kinds.push(c); counts.push(1); } else counts[at]++; };
+      if (fixedT[i]) for (const c of fixedT[i]) count(c);
+      for (let d = 0; d < D; d++) {
+        const j = next[i * D + d];
+        if (j < 0) break;
+        const c = value[j];
+        if (c === undefined) continue;
+        plain++;
+        if (isGround(c)) count(c);
+      }
+      let best = -1;
+      for (let t = 0; t < kinds.length; t++) if (best < 0 || counts[t] > counts[best] || (counts[t] === counts[best] && kinds[t] < kinds[best])) best = t;
+      return plain === 0 ? undefined : best >= 0 && counts[best] * 2 >= plain ? kinds[best] : ".";
+    };
+    // marks settle from the known cells in, a round at a time, each round from the one before; only the marks next to one that
+    // has just settled are tried again, so that a long run costs a time linear in its length
+    const stamp = new Int32Array(M).fill(-1);
+    let todo = Array.from({ length: M }, (_, i) => i), round = 0;
+    while (todo.length) {
+      const got = todo.map(decide), fresh = [];
+      for (let t = 0; t < todo.length; t++) if (got[t] !== undefined) value[todo[t]] = got[t];
+      for (let t = 0; t < todo.length; t++) {
+        if (got[t] === undefined) continue;
+        for (let d = 0; d < D; d++) {
+          const j = next[todo[t] * D + d];
+          if (j < 0) break;
+          if (value[j] === undefined && stamp[j] !== round) { stamp[j] = round; fresh.push(j); }
+        }
+      }
+      todo = fresh; round++;
+    }
+    for (let i = 0; i < M; i++) if (value[i] === undefined) value[i] = ".";
     return shape.replace(/\r/g, "").split("\n").map((row, y) => {
       const marked = row.startsWith(">");
-      const cells = [...(marked ? row.slice(1) : row)].map((c, x) => (gone(c) ? value.get(`${x},${y}`) : c));
+      const cells = [...(marked ? row.slice(1) : row)].map((c, x) => (gone(c) ? value[index.get(keyOf(x, y))] : c));
       return (marked ? ">" : "") + cells.join("");
     }).join("\n");
   };
@@ -410,7 +461,7 @@ function build(doc, state, options, idsOnly) {
     const legend = {}, terrain = {};
     for (const [g, id] of Object.entries(legendIn)) if ([...g].length === 1 && typeof id === "string" && markKept(o, id)) legend[g] = rn(id);
     for (const [g, k] of Object.entries(terrainIn)) if ([...g].length === 1 && idOf(k)) { terrain[g] = k; usedKinds.add(k); }
-    const shape = typeof o.shape === "string" ? cleanShape(o.shape, legend, terrain) : undefined;
+    const shape = typeof o.shape === "string" ? cleanShape(o.shape, legend, terrain, legendIn) : undefined;
     const origin = isObj(o.origin) && nat(o.origin.x) !== undefined && nat(o.origin.y) !== undefined ? { x: o.origin.x, y: o.origin.y } : undefined;
     return pack([["id", rn(o.id)], ["type", "location"], ["name", secret ? undefined : text(o.name)], ["parent", parent],
       ["description", secret ? undefined : description(o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
@@ -487,8 +538,8 @@ function build(doc, state, options, idsOnly) {
       case "npc": return pack([...base, desc]);
       case "loot": return pack([...base, desc, ["container", text(o.container)],
         ["items", done(o.id) ? itemsOut(o.items) : undefined], ["coins", done(o.id) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)]]);
-      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? text(o.text) : undefined]]);
-      case "clue": return pack([...base, ["content", text(o.content)],
+      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? body(o.text) : undefined]]);
+      case "clue": return pack([...base, ["content", body(o.content)],
         ["targets", Array.isArray(o.targets) && o.targets.some(knownTarget) ? o.targets.filter(knownTarget).map(rn) : undefined]]);
       case "trap": return pack([...base, desc]);
       case "fixture": return pack([...base, desc, ["light", lightOut(o.light)]]);
@@ -515,7 +566,7 @@ function build(doc, state, options, idsOnly) {
   for (const key of Object.keys(declared)) if (usedKinds.has(key) && ID.test(key) && isObj(declared[key])) {
     const k = declared[key];
     kinds[key] = pack([["name", text(k.name)], ["moves", MOVES.includes(k.moves) ? k.moves : undefined],
-      ["color", typeof k.color === "string" && COLOR.test(k.color) ? k.color : undefined], ["description", text(k.description)]]);
+      ["color", typeof k.color === "string" && COLOR.test(k.color) ? k.color : undefined], ["description", body(k.description)]]);
   }
   const world = pack([["title", typeof info.title === "string" ? info.title : ""], ["grid", gridOut(info.grid)], ["orientation", orientationOut(info.orientation)],
     ["kinds", Object.keys(kinds).length ? kinds : undefined]]);

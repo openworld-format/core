@@ -80,11 +80,11 @@ export function readWorld(doc) {
   const groupOf = (id) => { const p = get(get(id)?.parent); return isGroup(p) ? p.id : null; };
   /** the map a placed location is on: its parent, or, through groups, the nearest ancestor that is
    *  not a group (§8.6). Its `origin` is on that map's grid. */
-  const mapOf = (id) => { let p = get(get(id)?.parent); while (isGroup(p)) p = get(p.parent); return p?.id ?? null; };
+  const mapOf = (id) => { const seen = new Set([id]); let p = get(get(id)?.parent); while (isGroup(p) && !seen.has(p.id)) { seen.add(p.id); p = get(p.parent); } return p && !isGroup(p) ? p.id : null; };
   /** the locations placed on P's map: its children with an origin, and the parts of its groups */
-  const placedOn = (P) => (children.get(P) || []).flatMap((o) => o.type !== "location" ? [] : isGroup(o) ? placedOn(o.id) : o.origin ? [o] : []);
+  const placedOn = (P, seen = new Set([P])) => (children.get(P) || []).flatMap((o) => o.type !== "location" ? [] : isGroup(o) ? (seen.has(o.id) ? [] : placedOn(o.id, seen.add(o.id))) : o.origin ? [o] : []);
   /** a location's ground: its own; a part without one has its group's (§7.7) */
-  const groundOf = (id) => { for (let o = get(id); o; o = isGroup(o.parent) ? get(o.parent) : null) if (o.ground) return o.ground; return null; };
+  const groundOf = (id) => { const seen = new Set(); for (let o = get(id); o && !seen.has(o.id); o = isGroup(o.parent) ? get(o.parent) : null) { seen.add(o.id); if (o.ground) return o.ground; } return null; };
 
   // ---------- maps that join up with themselves (§8.10, from 0.14) ----------
   const surfaces = new Map();

@@ -256,7 +256,7 @@ export function makeLight(w) {
       // the burning sources on this level, in the order of the objects: those held by a place with cells here (or the map's
       // own, whose cells may all be covered), and those of the groups that have parts here
       const holders = new Set([m.M, ...m.byHolder.keys()]);
-      for (const h of [...holders]) for (let o = w.get(h)?.parent && w.get(w.get(h).parent); o && w.isGroup(o); o = w.get(o.parent)) holders.add(o.id);
+      for (const h of [...holders]) for (let o = w.get(h)?.parent && w.get(w.get(h).parent), seen = new Set(); o && w.isGroup(o) && !seen.has(o.id); seen.add(o.id), o = w.get(o.parent)) holders.add(o.id);
       const burning = [], seen = new Set();
       for (const h of holders) {
         for (const o of sourcesAt(h)) {

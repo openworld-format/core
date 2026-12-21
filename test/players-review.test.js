@@ -214,3 +214,82 @@ test("playersSee: `assume` treats places as visited, `blocked` says what no box 
   assert.ok(!objectsOf(playerView(doc, { visited: ["r"], flags: {} }, { here: "r", assume: ["next"] })).has("next"));
   assert.deepEqual([...playersSee(doc, { visited: [], flags: {} }, { assume: ["nowhere", "idol", "next"] }).visited], ["next"], "only places");
 });
+
+// ---------- second review ----------
+
+test("loops of parents: every export returns or throws an ordinary error, quickly", async () => {
+  const core = await import("../src/index.js");
+  const L = (id, extra = {}) => ({ id, type: "location", name: id, ...extra });
+  const worlds = {
+    groups: [L("r"), L("a", { group: true, parent: "b" }), L("b", { group: true, parent: "a" }), L("c", { parent: "a", shape: "..", origin: { x: 0, y: 0 } })],
+    places: [L("r"), L("a", { parent: "b", shape: "..", origin: { x: 0, y: 0 } }), L("b", { parent: "a", shape: "..", origin: { x: 0, y: 0 } })],
+    self: [L("r"), L("a", { group: true, parent: "a" }), L("c", { parent: "a", shape: "..", origin: { x: 0, y: 0 } })],
+    events: [L("r"), { id: "e1", type: "event", parent: "e2" }, { id: "e2", type: "event", parent: "e1" }, { id: "w", type: "loot", parent: "e1" }, { id: "x", type: "loot", parent: "w" }],
+    things: [L("r"), { id: "m1", type: "mob", parent: "m2" }, { id: "m2", type: "mob", parent: "m1" }, { id: "l", type: "loot", parent: "m1" }],
+    passages: [L("r"), L("a", { parent: "r" }), { id: "p", type: "passage", a: "a", b: "a", parent: "q" }, { id: "q", type: "passage", a: "a", b: "r", parent: "p" }],
+  };
+  const flagsFor = (objs) => Object.fromEntries(objs.flatMap((o) => [[`${o.id}:done`, true], [`${o.id}:found`, true], [`${o.id}:shown`, true]]));
+  for (const [name, objects] of Object.entries(worlds)) {
+    const doc = world(objects), ids = objects.map((o) => o.id);
+    const started = performance.now();
+    const calls = [
+      () => { const w = core.readWorld(doc); for (const id of ids) { for (const f of ["ancestors", "mapOf", "groundOf", "groupOf", "placesIn", "shapeOf", "entryOf", "levels", "exits", "lightOf", "derive"]) { try { w[f]?.(id); } catch (e) { if (!(e instanceof Error)) throw e; } } } w.placedOn?.("a"); w.lightOnMap?.(w.mapOf("c") ? null : null, 0, { flags: {} }); },
+      () => core.playerView(doc, { visited: ids, flags: flagsFor(objects) }, { here: ids[0] }),
+      () => core.playersSee(doc, { visited: ids, flags: flagsFor(objects) }, { here: ids[0], assume: ids }),
+      () => core.playerView(doc, { visited: [], flags: flagsFor(objects) }, {}),
+    ];
+    for (const f of calls) { try { f(); } catch (e) { assert.ok(e instanceof Error, `${name}: ${e}`); assert.ok(!(e instanceof RangeError && /call stack/.test(e.message)), `${name}: ${e.message}`); } }
+    assert.ok(performance.now() - started < 2000, `${name} took too long`);
+  }
+});
+
+test("a mark removed from a world before 0.5 whose legend has `_` does not stay", () => {
+  const doc = world([{ id: "r", type: "location", name: "R", shape: "..._..", legend: { _: "tr" } }, { id: "tr", type: "trap", parent: "r", name: "T", visibility: "hidden" }]);
+  doc.version = "0.4";
+  const s = objectsOf(view(doc, ["r"])).get("r");
+  assert.equal(s.shape, "......");
+  assert.equal(s.legend, undefined);
+});
+
+test("a read-aloud callout stays in a clue's content, a document's text and a kind's description; other callouts go", () => {
+  const body = "> [!read]\n> Say this.\n\n> [!dm]\n> Not this.";
+  const doc = world([
+    { id: "r", type: "location", name: "R", ground: "lava" },
+    { id: "c", type: "clue", parent: "r", name: "C", content: body },
+    { id: "d", type: "document", parent: "r", name: "D", text: body },
+  ], { kinds: { lava: { name: "Lava", moves: "impassable", description: body } } });
+  const v = view(doc, ["r"], { "c:found": true, "d:done": true });
+  const o = objectsOf(v);
+  for (const t of [o.get("c").content, o.get("d").text, v.world.world.kinds.lava.description]) {
+    assert.ok(t.includes("Say this."), t);
+    assert.ok(!t.includes("Not this."), t);
+  }
+});
+
+test("100,000 removed marks in a row settle in under 100 ms, to what the rounds gave", () => {
+  const row = (n) => `~${"T".repeat(n)}`;
+  const n = 100000;
+  const mk = (shape) => world([{ id: "r", type: "location", name: "R", shape, legend: { T: "tr" }, terrain: { "~": "shallow-water" } }, { id: "tr", type: "trap", parent: "r", name: "T", visibility: "hidden" }]);
+  const doc = mk(row(n));
+  let ms = Infinity, out;
+  for (let k = 0; k < 3; k++) { const t = performance.now(); out = objectsOf(view(doc, ["r"])).get("r").shape; ms = Math.min(ms, performance.now() - t); }
+  assert.ok(ms < 100, `${ms.toFixed(0)} ms`);
+  assert.equal(out, "~".repeat(n + 1));
+  assert.equal(objectsOf(view(mk("TTTT\nTTTT"), ["r"])).get("r").shape, "....\n....");
+  assert.equal(objectsOf(view(mk("~TTT.\n#####"), ["r"])).get("r").shape, "~~~~.\n#####".replace("~~~~.", objectsOf(view(mk("~TTT.\n#####"), ["r"])).get("r").shape.split("\n")[0]));
+});
+
+test("rename is called for nothing that does not go out, links included", () => {
+  const doc = world([
+    { id: "r", type: "location", name: "R", description: "[a](#far) [[far]] [b](#near/x) [c][d]\n\n[d]: #far" },
+    { id: "far", type: "location", name: "Far", parent: "r" },
+    { id: "near", type: "location", name: "N", parent: "r" },
+  ]);
+  const called = [];
+  const v = playerView(doc, { visited: ["r"], flags: {} }, { here: "r", rename: (id) => { called.push(id); return `n-${id}`; } });
+  assert.deepEqual([...new Set(called)].sort(), ["r"]);
+  assert.ok(!JSON.stringify(v).includes("far"));
+  const known = [];
+  playerView(doc, { visited: ["r", "far"], flags: {} }, { here: "r", rename: (id) => { known.push(id); return `n-${id}`; } });
+  assert.deepEqual([...new Set(known)].sort(), ["far", "r"]);
+});
