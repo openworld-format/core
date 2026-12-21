@@ -6,9 +6,11 @@
 import "./shape.js";
 
 const S = globalThis.DMShape;
-/** the most work `lightOnMap` does for one plan: each bucket of the plan looked at and each cell tried by a source
- *  counts one. Past it, the sources not yet spread are left out (`truncated`, `skipped` in the result). Plans of a
- *  few thousand cells with dozens of lamps need a few tens of thousands. */
+/** the most work `lightOnMap` does for one plan: each bucket looked at, each cell tried by a source, and each bucket or
+ *  side a line of light walks counts one. A drawn cell of a source that would spend more than what is left of it, or
+ *  three quarters of the whole, is left out (`truncated`, `skipped` in the result), and the cells with the smallest
+ *  reach go first. Plans of a few thousand cells with dozens of lamps need a few tens of thousands; the bound is
+ *  under 100 ms. */
 export const MAX_LIGHT_WORK = 3000000;
 const EPS = 1e-9; // distances closer than this are equal; widths of a cell
 const DELTA = 1e-6; // the shift of the two copies of a line (§13.12), in widths of a cell
@@ -275,39 +277,42 @@ export function makeLight(w) {
         // is done. A cell may spend what is left of the bound, but no more than three quarters of it; one that would spend more is given up, and the
         // next ones go on, so that the whole stays within the bound.
         const spread = new Map();
-        for (const { o, cells, rb, rd } of burning) {
-          for (const s of cells) {
-            const limit = ctx.work + Math.min(MAX_LIGHT_WORK - ctx.work, MAX_LIGHT_WORK * 0.75);
-            if (ctx.work >= MAX_LIGHT_WORK || ctx.work >= limit) { truncated = true; skipped++; continue; }
-            const raised = [], sx = g.cx[s], sy = g.cy[s];
-            let done = true;
-            const try_ = (c) => {
-              ctx.work++;
-              if (own[c] < 0) return;
-              const d = Math.hypot(g.cx[c] - sx, g.cy[c] - sy);
-              const need = rb > 0 && d <= rb + EPS ? 2 : d <= rd + EPS ? 1 : 0;
-              if (!need || level_[c] >= need) return;
-              if (c === s || clear(g, closed, ctx, sx, sy, g.cx[c], g.cy[c])) raised.push(c, need);
-            };
-            const u0 = Math.max(minBx, Math.floor(sx - rd)), u1 = Math.min(maxBx, Math.floor(sx + rd)), v0 = Math.max(minBy, Math.floor(sy - rd)), v1 = Math.min(maxBy, Math.floor(sy + rd));
-            if (u1 >= u0 && v1 >= v0) {
-              scan: if ((u1 - u0 + 1) * (v1 - v0 + 1) <= g.occupied.length) {
-                for (let u = u0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
-                  ctx.work++;
-                  const list = g.cellBuckets.get(key(u, v));
-                  if (list) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
-                }
-              } else for (const [u, v, list] of g.occupied) { // few cells in a wide reach: the buckets that have any
+        // the drawn cells with the smallest reach first (the order of the objects among equals): a large source that is too
+        // dear to spread does not starve the small ones after it. The result does not depend on the order but for what is left out.
+        const units = burning.flatMap((b) => b.cells.map((s) => ({ ...b, s }))).sort((a, b) => a.rd - b.rd);
+        for (const { o, s, rb, rd } of units) {
+          const limit = ctx.work + Math.min(MAX_LIGHT_WORK - ctx.work, MAX_LIGHT_WORK * 0.75);
+          if (ctx.work >= MAX_LIGHT_WORK || ctx.work >= limit) { truncated = true; skipped++; continue; }
+          const raised = [], sx = g.cx[s], sy = g.cy[s];
+          let done = true;
+          const try_ = (c) => {
+            ctx.work++;
+            if (own[c] < 0) return;
+            const d = Math.hypot(g.cx[c] - sx, g.cy[c] - sy);
+            const need = rb > 0 && d <= rb + EPS ? 2 : d <= rd + EPS ? 1 : 0;
+            if (!need || level_[c] >= need) return;
+            if (c === s || clear(g, closed, ctx, sx, sy, g.cx[c], g.cy[c])) raised.push(c, need);
+          };
+          const u0 = Math.max(minBx, Math.floor(sx - rd - EPS)), u1 = Math.min(maxBx, Math.floor(sx + rd + EPS)), v0 = Math.max(minBy, Math.floor(sy - rd - EPS)), v1 = Math.min(maxBy, Math.floor(sy + rd + EPS)); // as wide as the test of the distance
+          if (u1 >= u0 && v1 >= v0) {
+            scan: if ((u1 - u0 + 1) * (v1 - v0 + 1) <= g.occupied.length) {
+              for (let u = u0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
                 ctx.work++;
-                if (u >= u0 && u <= u1 && v >= v0 && v <= v1) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
+                const list = g.cellBuckets.get(key(u, v));
+                if (list) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
               }
+            } else for (const [u, v, list] of g.occupied) { // few cells in a wide reach: the buckets that have any
+              ctx.work++;
+              if (u >= u0 && u <= u1 && v >= v0 && v <= v1) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
             }
-            if (!done || ctx.work > limit) { truncated = true; skipped++; continue; }
-            for (let r = 0; r < raised.length; r += 2) if (level_[raised[r]] < raised[r + 1]) level_[raised[r]] = raised[r + 1];
-            if (!spread.has(o.id)) { const entry = { id: o.id, cells: [], bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit }; spread.set(o.id, entry); used.push(entry); }
-            spread.get(o.id).cells.push({ x: m.x[s], y: m.y[s] });
           }
+          if (!done || ctx.work > limit) { truncated = true; skipped++; continue; }
+          for (let r = 0; r < raised.length; r += 2) if (level_[raised[r]] < raised[r + 1]) level_[raised[r]] = raised[r + 1];
+          if (!spread.has(o.id)) { const entry = { id: o.id, cells: [], bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit }; spread.set(o.id, entry); used.push(entry); }
+          spread.get(o.id).cells.push({ x: m.x[s], y: m.y[s] });
         }
+        used.sort((a, b) => order.get(a.id) - order.get(b.id));
+        for (const u of used) u.cells.sort((a, b) => a.y - b.y || a.x - b.x);
       }
     }
     const cells = Array.from({ length: n }, (_, i) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], own: own[i] < 0 ? null : LEVELS[own[i]], light: level_[i] < 0 ? null : LEVELS[level_[i]] }));

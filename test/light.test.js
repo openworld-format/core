@@ -505,3 +505,48 @@ test("the line of light against a brute force on plans of several rooms: doors o
     assert.ok(lit > 100 && dark > 100 && doorsOpen > 10 && doorsShut > 10 && unboundedPairs > 10, `a mix: ${lit} ${dark} ${doorsOpen} ${doorsShut} ${unboundedPairs}`);
   }
 });
+
+test("a cell exactly at a reach is lit, from either end", () => {
+  // hex cells of 49 m, a bright reach of 343 m: seven cells along a row, a distance that is not exact in floating point
+  const at = (shape) => flat(shape, [lamp("l", "m", { bright: 343, unit: "m" })], { legend: { a: "l" } }, { grid: { size: 49, unit: "m" } }).lightOnMap("m", undefined, {});
+  assert.equal(at(">a.......").at(7, 0), "bright");
+  assert.equal(at(">.......a").at(0, 0), "bright");
+  for (const size of [0.1, 0.3, 7, 49, 1 / 3]) for (const shape of ["a.......", ".......a"]) {
+    const r = flat(shape, [lamp("l", "m", { bright: size * 7, unit: "m" })], { legend: { a: "l" } }, { grid: { size, unit: "m" } }).lightOnMap("m", undefined, {});
+    assert.ok(r.cells.every((c) => c.light === "bright"), `size ${size}: ${shape}`);
+  }
+});
+
+test("the line of light on plans of 40 × 40 cells with a few pillars, against a brute force", () => {
+  const N = 40;
+  for (const hex of [false, true]) {
+    const random = prng(hex ? 5 : 9);
+    for (let plan = 0; plan < 5; plan++) {
+      const rows = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => (x === 20 && y === 20 ? "a" : random() < 0.01 ? "#" : ".")));
+      const text = (marks) => rows.map((r, y) => (hex && y % 2 ? ">" : "") + r.join("")).join("\n");
+      const w = flat(text(), [lamp("l", "m", { bright: 1000 })], { legend: { a: "l" } }).lightOnMap("m", undefined, {});
+      const sh = DMShape.parse(text().replace("a", ".")), grid = DMShape.grid(sh.hex, sh.shifted), walls = [];
+      for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.rows[y].length; x++) {
+        if (sh.inside(x, y)) for (const d of sh.dirs) { const [nx, ny] = grid.step(x, y, d); if (!sh.inside(nx, ny)) walls.push(grid.edge(x, y, d)); }
+      }
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        if (!sh.inside(x, y)) continue;
+        const expected = (x === 20 && y === 20) || lineClear(grid, walls, [20, 20], [x, y]);
+        assert.equal(w.at(x, y) === "bright", expected, `${hex ? "hex" : "square"} plan ${plan}: ${x},${y}`);
+      }
+    }
+  }
+});
+
+test("large sources too dear to spread do not starve the small ones after them", () => {
+  const M = 170, floor = Array.from({ length: M }, (_, y) => (y === M - 1 ? "abc" + ".".repeat(M - 5) + "dd" : ".".repeat(M))).join("\n");
+  const lamps = [lamp("h1", "m", { bright: 1e6 }), lamp("h2", "m", { bright: 1e6 }), lamp("h3", "m", { bright: 1e6 }), lamp("mid", "m", { bright: 20 }), lamp("tiny", "m", { bright: 10 })];
+  const r = flat(floor, lamps, { legend: { a: "h1", b: "h2", c: "h3", d: "mid" } }).lightOnMap("m", undefined, {});
+  // mid is drawn on two cells; tiny is not drawn and is at the middle of the plan
+  assert.deepEqual(r.sources.map((x) => [x.id, x.cells.length]), [["mid", 2], ["tiny", 1]], "in the order of the objects");
+  assert.equal(r.truncated, true);
+  assert.equal(r.skipped, 3);
+  assert.equal(r.at(M - 1, M - 1), "bright");
+  assert.equal(r.at(M - 3, M - 1), "bright");
+  assert.ok(r.work <= MAX_LIGHT_WORK + 5000);
+});
