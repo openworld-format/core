@@ -42,6 +42,9 @@ w.travelTable("road");                          // the encounter table with `tra
 w.encounterRolls(route, { hoursADay: 8, leftover: 0 });  // { rolls: [{ table, step, cell, location, hour }], leftover, hours, capped, total }, or null if the time is unknown
 w.rollTable(table, { random: Math.random, used: [] });   // one roll: { chance, happens, roll, entry, index, reason }; `random` is yours to choose
 parseChance("1 in 6");                          // { on: 1, of: 6 }, or null
+w.lightOf("hall");                              // "bright" | "dim" | "dark" | "daylight", or null when unstated (format 0.15, SPEC §7.8)
+w.lightSource("brazier");                       // { source, bright, dim, unit, lit, fixed }, or null (SPEC §10.11)
+w.lightOnMap("inn", "ground", { day: true, flags: { "door:open": true, "hearth:lit": false } }); // { cells: [{ x, y, id, own, light }], sources, spreads, truncated, skipped, at(x, y) } (SPEC §13.12)
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
 w.surfaceOf("world")?.step(0, 4, "left");       // on a cylinder or a sphere, the cell across a side (format 0.14)
@@ -55,7 +58,7 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 ## Format versions
 
-This package follows OpenWorld Format 0.15. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey, from 0.15) follow the version the world declares.
+This package follows OpenWorld Format 0.15. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.
 
 ## License
 

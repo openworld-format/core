@@ -3,5 +3,6 @@ import "./shape.js";
 export { readWorld, resolve, older, FLOOR_NATURES, MOVES, BUILTIN_KINDS } from "./world.js";
 export { liftFolder } from "./folder.js";
 export { parseChance, rollTable, rollsAlong, MAX_ENCOUNTER_ROLLS } from "./travel.js";
+export { MAX_LIGHT_WORK } from "./light.js";
 export { surface, cellsOf, layOn } from "./surface.js";
 export const DMShape = globalThis.DMShape;

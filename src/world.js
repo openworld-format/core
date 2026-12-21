@@ -4,6 +4,7 @@ import "./shape.js";
 import { surface, layOn } from "./surface.js";
 import { makeRoutes } from "./route.js";
 import { makeTravel } from "./travel.js";
+import { makeLight } from "./light.js";
 
 const S = globalThis.DMShape;
 
@@ -372,14 +373,19 @@ export function readWorld(doc) {
   /** the quickest way between two places of a hex map, for a traveller: `route(from, to, { pace, slow, swim })`
    *  gives { map, level, from, to, cells, steps, cost, distance, days }, or null. `routeResult` gives
    *  { route, reason } and `routePlaces(map, level, traveller)` the places that can be an end, `routeMaps(place)` the maps to travel on from one. See route.js. */
-  const { route, routeResult, routePlaces, routeMaps } = makeRoutes({ get, up, within, inherit, locationOf, passages, isGroup, mapOf, placedOn, movesOn, kind, shapeOf, surfaceOf, neighbours, wallEdge });
+  const { route, routeResult, routePlaces, routeMaps, plan } = makeRoutes({ get, up, within, inherit, locationOf, passages, isGroup, mapOf, placedOn, movesOn, kind, shapeOf, surfaceOf, neighbours, wallEdge });
 
   // ---------- encounters on a journey (§10.8, §13.11, from 0.15) ----------
   /** `travelTable(id)`: the table with `travel` that counts in a place; `encounterRolls(route, { hoursADay, leftover })`:
    *  the rolls a journey makes; `rollTable(table, { random, used })`: one roll. See travel.js. */
   const { travelTable, encounterRolls, rollTable } = makeTravel({ all, up }, !older(version, "0.15"));
 
+  // ---------- light (§7.8, §10.11, §13.12, from 0.15) ----------
+  /** `lightOf(id)`: the light a place says, after inheritance, or null; `lightSource(id)`: the light source an object is, or null;
+   *  `lightOnMap(map, level, { day, flags })`: how lit each cell of a level is. See light.js. */
+  const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
+
   return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
-    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable };
+    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable, lightOf, lightSource, lightOnMap };
 }
