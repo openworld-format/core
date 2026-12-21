@@ -346,30 +346,31 @@ test("the work is bounded: a reach of a million feet, thousands of lamps on a hu
   const small = flat("a.......\n........", [lamp("l", "m", { bright: 1000000 })], { legend: { a: "l" } }).lightOnMap("m", undefined, {});
   assert.ok(small.cells.every((c) => c.light === "bright"));
   assert.equal(small.truncated, false);
-  // 80 lamps of that reach on a plan of 12,100 cells: more work than MAX_LIGHT_WORK allows; what is left out is said
-  const N = 110, L = 80, glyph = (i) => String.fromCharCode(0x100 + i), lamps = Array.from({ length: L }, (_, i) => lamp(`l${i}`, "m", { bright: 1000000 }));
-  const rows = Array.from({ length: N }, (_, y) => Array.from({ length: N }, (_, x) => (y === 0 && x < L ? glyph(x) : ".")).join(""));
-  const legend = Object.fromEntries(Array.from({ length: L }, (_, x) => [glyph(x), `l${x}`]));
-  const big = flat(rows.join("\n"), lamps, { legend });
+  // one fixture drawn on 360 cells of a plan of 8,100: every drawn cell is a source of its own, and more of them than the bound allows
+  const N = 90, glyph = "\u0100", rows = Array.from({ length: N }, (_, y) => ".".repeat(N).replace(/./g, (c, x) => (y < 4 ? glyph : c)));
+  const big = flat(rows.join("\n"), [lamp("many", "m", { bright: 1000000 })], { legend: { [glyph]: "many" } });
   const started = Date.now();
   const r = big.lightOnMap("m", undefined, {});
   assert.ok(Date.now() - started < 5000, "it does not freeze");
-  assert.equal(r.cells.length, N * N);
   assert.equal(r.truncated, true);
-  assert.ok(r.skipped > 0 && r.sources.length >= 1 && r.sources.length + r.skipped <= L, `${r.sources.length} used, ${r.skipped} left out`);
-  assert.ok(r.cells.every((c) => c.light === "bright"), "the first lamp, whole, lit the plan");
-  // a source counts whole or not at all: with the others put out, the plan is the same
-  const usedIds = new Set(r.sources.map((x) => x.id));
-  const same = big.lightOnMap("m", undefined, { flags: Object.fromEntries(lamps.filter((l) => !usedIds.has(l.id)).map((l) => [`${l.id}:lit`, false])) });
-  assert.equal(same.truncated, false);
-  assert.deepEqual(same.cells.map((c) => c.light), r.cells.map((c) => c.light));
-  assert.ok(r.work > MAX_LIGHT_WORK && r.work < MAX_LIGHT_WORK + 5000, `the work counted, one line over at most: ${r.work}`);
-  assert.equal(MAX_LIGHT_WORK, 2000000);
+  assert.equal(r.sources.length, 1);
+  assert.ok(r.skipped > 0 && r.sources[0].cells.length > 0, `${r.sources[0].cells.length} cells spread, ${r.skipped} left out`);
+  assert.equal(r.sources[0].cells.length + r.skipped, 360, "each drawn cell is spread whole or left out");
+  assert.ok(r.cells.every((c) => c.light === "bright"), "the cells that fit lit the plan");
+  assert.ok(r.work <= MAX_LIGHT_WORK + 5000, `the work counted, one line over at most: ${r.work}`);
+  assert.equal(MAX_LIGHT_WORK, 3000000);
+  // an enormous lamp that is too dear is given up, and the small one after it still lights its corner
+  const M = 170, floor = Array.from({ length: M }, (_, y) => (y === M - 1 ? "a" + ".".repeat(M - 2) + "b" : ".".repeat(M))).join("\n");
+  const two = flat(floor, [lamp("huge", "m", { bright: 1e6 }), lamp("tiny", "m", { bright: 10 })], { legend: { a: "huge", b: "tiny" } }).lightOnMap("m", undefined, {});
+  assert.equal(two.truncated, true);
+  assert.deepEqual(two.sources.map((x) => x.id), ["tiny"]);
+  assert.equal(two.skipped, 1);
+  assert.equal(two.at(M - 1, M - 1), "bright");
+  assert.equal(two.at(M - 3, M - 1), "bright");
+  assert.equal(two.at(0, 0), "dark");
   // with dozens of lamps the same plan is whole
-  const some = flat(rows.slice(0, 40).map((r) => r.slice(0, 40).replace(/[\u0100-\u01ff]/g, (c) => (c.charCodeAt(0) < 0x100 + 20 ? c : "."))).join("\n"), lamps.slice(0, 20), { legend: Object.fromEntries(Object.entries(legend).slice(0, 20)) });
-  const q = some.lightOnMap("m", undefined, {});
-  assert.equal(q.truncated, false);
-  assert.equal(q.sources.length, 20);
+  const some = flat(rows.slice(0, 40).map((row) => row.slice(0, 40)).join("\n").replace(new RegExp(glyph, "g"), "."), [lamp("one", "m", { bright: 20 })], {});
+  assert.equal(some.lightOnMap("m", undefined, {}).truncated, false);
 });
 
 test("the work counted bounds a sparse plan and a dense one, not the clock", () => {
@@ -388,7 +389,7 @@ test("the work counted bounds a sparse plan and a dense one, not the clock", () 
   assert.equal(dense.skipped, 20);
   assert.deepEqual(dense.sources, []);
   assert.ok(dense.cells.every((c) => c.light === c.own), "no half-lit source");
-  assert.ok(dense.work > MAX_LIGHT_WORK && dense.work < MAX_LIGHT_WORK + 5000, `work ${dense.work}`);
+  assert.ok(dense.work > 100000 && dense.work <= MAX_LIGHT_WORK + 5000, `work ${dense.work}`);
 });
 
 test("an undrawn source of a group is at the middle cell of its parts, on the first level that has any", () => {

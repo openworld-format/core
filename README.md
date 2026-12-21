@@ -44,7 +44,7 @@ w.rollTable(table, { random: Math.random, used: [] });   // one roll: { chance, 
 parseChance("1 in 6");                          // { on: 1, of: 6 }, or null
 w.lightOf("hall");                              // "bright" | "dim" | "dark" | "daylight", or null when unstated (format 0.15, SPEC §7.8)
 w.lightSource("brazier");                       // { source, bright, dim, unit, lit, fixed }, or null (SPEC §10.11)
-w.lightOnMap("inn", "ground", { day: true, flags: { "door:open": true, "hearth:lit": false } }); // { cells: [{ x, y, id, own, light }], sources, spreads, truncated, skipped, at(x, y) } (SPEC §13.12)
+w.lightOnMap("inn", "ground", { day: true, flags: { "door:open": true, "hearth:lit": false } }); // { cells: [{ x, y, id, own, light }], sources, spreads, truncated, skipped, work, at(x, y) } (SPEC §13.12); work is bounded at MAX_LIGHT_WORK, and the drawn cells of a source left out are counted in `skipped`
 w.inferLevels("inn");                           // the levels an older world's up and down passages imply
 
 w.surfaceOf("world")?.step(0, 4, "left");       // on a cylinder or a sphere, the cell across a side (format 0.14)

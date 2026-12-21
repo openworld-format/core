@@ -9,7 +9,7 @@ const S = globalThis.DMShape;
 /** the most work `lightOnMap` does for one plan: each bucket of the plan looked at and each cell tried by a source
  *  counts one. Past it, the sources not yet spread are left out (`truncated`, `skipped` in the result). Plans of a
  *  few thousand cells with dozens of lamps need a few tens of thousands. */
-export const MAX_LIGHT_WORK = 2000000;
+export const MAX_LIGHT_WORK = 3000000;
 const EPS = 1e-9; // distances closer than this are equal; widths of a cell
 const DELTA = 1e-6; // the shift of the two copies of a line (§13.12), in widths of a cell
 const PAD = 4 * DELTA; // what a bucket search adds, so that a shifted copy is never missed
@@ -271,12 +271,16 @@ export function makeLight(w) {
         const g = geometry(m), closed = Uint8Array.from(g.fixed);
         for (const id of g.dynamic) closed[id] = g.passages[id].some((p) => isOpen(p, flag) && !isHidden(p, flag)) ? 0 : 1;
         const [minBx, maxBx, minBy, maxBy] = g.bounds;
+        // every drawn cell is a source of its own (§13.12), counted whole or not at all: what it raises is kept aside until it
+        // is done. A cell may spend what is left of the bound, but no more than three quarters of it; one that would spend more is given up, and the
+        // next ones go on, so that the whole stays within the bound.
+        const spread = new Map();
         for (const { o, cells, rb, rd } of burning) {
-          if (truncated) { skipped++; continue; }
-          // a source counts whole or not at all: what it raises is kept aside until it is done
-          const raised = [];
-          scan: for (const s of cells) {
-            const sx = g.cx[s], sy = g.cy[s];
+          for (const s of cells) {
+            const limit = ctx.work + Math.min(MAX_LIGHT_WORK - ctx.work, MAX_LIGHT_WORK * 0.75);
+            if (ctx.work >= MAX_LIGHT_WORK || ctx.work >= limit) { truncated = true; skipped++; continue; }
+            const raised = [], sx = g.cx[s], sy = g.cy[s];
+            let done = true;
             const try_ = (c) => {
               ctx.work++;
               if (own[c] < 0) return;
@@ -286,22 +290,23 @@ export function makeLight(w) {
               if (c === s || clear(g, closed, ctx, sx, sy, g.cx[c], g.cy[c])) raised.push(c, need);
             };
             const u0 = Math.max(minBx, Math.floor(sx - rd)), u1 = Math.min(maxBx, Math.floor(sx + rd)), v0 = Math.max(minBy, Math.floor(sy - rd)), v1 = Math.min(maxBy, Math.floor(sy + rd));
-            if (u1 < u0 || v1 < v0) continue;
-            if ((u1 - u0 + 1) * (v1 - v0 + 1) <= g.occupied.length) {
-              for (let u = u0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
+            if (u1 >= u0 && v1 >= v0) {
+              scan: if ((u1 - u0 + 1) * (v1 - v0 + 1) <= g.occupied.length) {
+                for (let u = u0; u <= u1; u++) for (let v = v0; v <= v1; v++) {
+                  ctx.work++;
+                  const list = g.cellBuckets.get(key(u, v));
+                  if (list) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
+                }
+              } else for (const [u, v, list] of g.occupied) { // few cells in a wide reach: the buckets that have any
                 ctx.work++;
-                const list = g.cellBuckets.get(key(u, v));
-                if (list) for (const c of list) { try_(c); if (ctx.work > MAX_LIGHT_WORK) break scan; }
+                if (u >= u0 && u <= u1 && v >= v0 && v <= v1) for (const c of list) { try_(c); if (ctx.work > limit) { done = false; break scan; } }
               }
-            } else for (const [u, v, list] of g.occupied) { // few cells in a wide reach: the buckets that have any
-              ctx.work++;
-              if (u >= u0 && u <= u1 && v >= v0 && v <= v1) for (const c of list) { try_(c); if (ctx.work > MAX_LIGHT_WORK) break scan; }
             }
-            if (ctx.work > MAX_LIGHT_WORK) break;
+            if (!done || ctx.work > limit) { truncated = true; skipped++; continue; }
+            for (let r = 0; r < raised.length; r += 2) if (level_[raised[r]] < raised[r + 1]) level_[raised[r]] = raised[r + 1];
+            if (!spread.has(o.id)) { const entry = { id: o.id, cells: [], bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit }; spread.set(o.id, entry); used.push(entry); }
+            spread.get(o.id).cells.push({ x: m.x[s], y: m.y[s] });
           }
-          if (ctx.work > MAX_LIGHT_WORK) { truncated = true; skipped++; continue; }
-          for (let r = 0; r < raised.length; r += 2) if (level_[raised[r]] < raised[r + 1]) level_[raised[r]] = raised[r + 1];
-          used.push({ id: o.id, cells: cells.map((i) => ({ x: m.x[i], y: m.y[i] })), bright: tidy(rb * grid.size), dim: tidy(rd * grid.size), unit: gunit });
         }
       }
     }
