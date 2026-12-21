@@ -207,7 +207,7 @@ export function makeRoutes(w) {
     for (const [h, cells] of m.byHolder) {
       if (h === M) continue;
       add(h, false, false, cells);
-      for (let o = w.get(h)?.parent; w.isGroup(o); o = w.get(o)?.parent) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push(...cells); }
+      for (let o = w.get(h)?.parent, seen = new Set(); w.isGroup(o) && !seen.has(o); seen.add(o), o = w.get(o)?.parent) { if (!groups.has(o)) groups.set(o, []); groups.get(o).push(...cells); }
     }
     for (const [g, cells] of groups) add(g, true, false, cells.sort((a, b) => a - b));
     return out;
