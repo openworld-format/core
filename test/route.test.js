@@ -225,6 +225,34 @@ test("a place on one cell, and a group of several parts", () => {
   assert.equal(inn.route("hall", "ash").from, "inn");
 });
 
+test("a place's middle cell is among the cells the traveller can enter", () => {
+  // a group of three cells whose middle one is impassable: it ends on the nearer of the other two
+  const wood = world([site("ash", 0, 0),
+    { id: "wood", group: true },
+    { id: "w1", parent: "wood", origin: { x: 1, y: 0 }, shape: ".x\n>", terrain: { x: "impassable" } },
+    { id: "w2", parent: "wood", origin: { x: 3, y: 0 }, shape: ".\n>" }]);
+  const r = wood.route("ash", "wood");
+  assert.deepEqual(xy(r), [[0, 0], [1, 0]], "(1,0) and (3,0) total 2 each: the lower column");
+  assert.deepEqual(xy(wood.route("wood", "ash")), [[1, 0], [0, 0]]);
+  // a place that is all water: the middle of all its cells, for both; a walker has no way, a swimmer has
+  const lake = world([site("ash", 0, 0), { id: "lake", origin: { x: 1, y: 0 }, shape: "...\n>", ground: "water" }]);
+  assert.equal(lake.route("ash", "lake"), null);
+  assert.equal(lake.routeResult("ash", "lake").reason, "swim");
+  const swum = lake.route("ash", "lake", { swim: true });
+  assert.deepEqual([xy(swum).at(-1), swum.cost], [[2, 0], 2]);
+  assert.deepEqual(lake.routePlaces("m").find((p) => p.id === "lake"), { id: "lake", group: false, self: false, cells: 3, x: 2, y: 0 });
+  // a place part water: a walker ends on a cell of dry land, a swimmer on the middle of all of it
+  const bay = world([site("ash", 5, 0), { id: "bay", origin: { x: 1, y: 0 }, shape: "s...\n>", terrain: { s: "deep-water" } }]);
+  for (const [traveller, end] of [[{}, [3, 0]], [{ swim: true }, [2, 0]]]) {
+    assert.deepEqual(xy(bay.route("ash", "bay", traveller)).at(-1), end, JSON.stringify(traveller));
+    const p = bay.routePlaces("m", undefined, traveller).find((q) => q.id === "bay");
+    assert.deepEqual([p.x, p.y], end, "routePlaces says where the route ends");
+  }
+  assert.deepEqual(bay.routePlaces("m").find((q) => q.id === "bay").x, 3, "no traveller: one who cannot swim");
+  // the second kind of traveller does not get the first one's answer from a cache
+  assert.deepEqual(xy(bay.route("ash", "bay")).at(-1), [3, 0]);
+});
+
 test("the nearest common map, and the grid of that map", () => {
   const w = world([
     { id: "town", origin: { x: 1, y: 1 }, shape: ">...", grid: { size: 5, unit: "ft" }, bounded: false },

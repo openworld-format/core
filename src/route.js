@@ -141,39 +141,49 @@ export function makeRoutes(w) {
     return out;
   }
 
-  /** the cells of every sphere's graph, once: for the middle cell of a place */
+  /** a sphere's cells and their neighbours, once: for the middle cell of a place. `nb[6 * u + k]` is the cell
+   *  across side k of cell u (y * width + x), or -1 */
   function sphereGraph(sf) {
     if (!spheres.has(sf)) {
-      const nb = [];
+      const nb = new Int32Array(sf.width * sf.height * 6).fill(-1);
       for (let y = 0; y < sf.height; y++) for (let x = 0; x < sf.width; x++) {
-        const row = [];
-        if (sf.cell(x, y)) for (const d of DIRS) { const c = sf.step(x, y, d); if (c) row.push(c[1] * sf.width + c[0]); }
-        nb.push(row);
+        if (!sf.cell(x, y)) continue;
+        DIRS.forEach((d, k) => { const c = sf.step(x, y, d); if (c) nb[6 * (y * sf.width + x) + k] = c[1] * sf.width + c[0]; });
       }
       spheres.set(sf, nb);
     }
     return spheres.get(sf);
   }
 
-  /** the middle cell of some cells of a map (§13.10): the one with the fewest sides to cross to reach the
-   *  others, over every cell of the map and ignoring walls; ties to the lowest row, then column. `cells`
-   *  are indexes into the map, in order of row and column. */
-  function middle(m, cells) {
+  /** the middle cell of some cells of a map (§13.10): among those the traveller can enter (`swim`: and
+   *  swims), else among all of them, the one with the fewest sides to cross to reach the others of that set,
+   *  over every cell of the map and ignoring walls; ties to the lowest row, then column. `cells` are indexes
+   *  into the map, in order of row and column. */
+  function middle(m, all, swim) {
+    const can = all.filter((c) => m.move[c] === "open" || m.move[c] === "difficult" || m.move[c] === "wade" || (swim && m.move[c] === "swim"));
+    const cells = can.length ? can : all;
     if (cells.length === 1) return cells[0];
-    const key = `${m.level ?? ""}|${m.M}|${cells.join(",")}`;
+    const key = `${swim ? "swim" : "walk"}|${m.level ?? ""}|${m.M}|${cells.join(",")}`;
     if (middles.has(key)) return middles.get(key);
     const sums = new Array(cells.length).fill(0), sf = m.sf;
     if (sf?.form === "sphere") {
-      const nb = sphereGraph(sf), at = new Map(cells.map((c, k) => [m.y[c] * sf.width + m.x[c], k]));
-      const seen = new Int32Array(nb.length).fill(-1);
+      const nb = sphereGraph(sf), size = sf.width * sf.height, target = new Uint8Array(size);
+      for (const c of cells) target[m.y[c] * sf.width + m.x[c]] = 1;
+      const seen = new Int32Array(size), queue = new Int32Array(size);
       cells.forEach((c, k) => {
-        const from = m.y[c] * sf.width + m.x[c], queue = [from];
-        seen.fill(-1); seen[from] = 0;
-        let left = cells.length - 1;
-        for (let q = 0; q < queue.length && left > 0; q++) {
-          const u = queue[q];
-          for (const v of nb[u]) if (seen[v] < 0) { seen[v] = seen[u] + 1; queue.push(v); if (at.has(v)) { sums[k] += seen[v]; left--; } }
+        const from = m.y[c] * sf.width + m.x[c];
+        seen.fill(-1); seen[from] = 0; queue[0] = from;
+        let left = cells.length - 1, tail = 1, total = 0;
+        for (let head = 0; head < tail && left > 0; head++) {
+          const u = queue[head];
+          for (let i = 6 * u; i < 6 * u + 6; i++) {
+            const v = nb[i];
+            if (v < 0 || seen[v] >= 0) continue;
+            seen[v] = seen[u] + 1; queue[tail++] = v;
+            if (target[v]) { total += seen[v]; left--; }
+          }
         }
+        sums[k] = total;
       });
     } else {
       const far = sf ? (a, b) => cylinderDistance(sf.width, m.x[a], m.y[a], m.x[b], m.y[b]) : (a, b) => flatDistance(m.x[a], m.y[a], m.x[b], m.y[b]);
@@ -204,15 +214,16 @@ export function makeRoutes(w) {
   const holdersOf = (c, level) => c.self ? [c.place] : c.group ? c.parts.filter((id) => (w.get(id).level ?? null) === level) : [c.place];
   const cellsOf = (m, c) => holdersOf(c, m.level).flatMap((h) => m.byHolder.get(h) || []).sort((a, b) => a - b);
 
-  /** the places of a map level that can be an end: [{ id, group, self, cells, x, y }], x and y those of the middle cell */
-  function routePlaces(mapId, level) {
+  /** the places of a map level that can be an end: [{ id, group, self, cells, x, y }], x and y those of the cell a route
+   *  by this traveller (only `swim` matters; none cannot swim) ends on */
+  function routePlaces(mapId, level, traveller) {
     const M = w.get(mapId) && mapId;
     if (!M) return [];
     const ls = Array.isArray(w.get(M).levels) ? w.get(M).levels : null;
     const lv = level === undefined ? (ls?.[0]?.key ?? null) : level;
     const m = mapOn(M, lv), out = [], groups = new Map();
     if (!m.hex) return out;
-    const add = (id, group, self, cells) => { if (cells.length) { const c = middle(m, cells); out.push({ id, group, self, cells: cells.length, x: m.x[c], y: m.y[c] }); } };
+    const add = (id, group, self, cells) => { if (cells.length) { const c = middle(m, cells, !!traveller?.swim); out.push({ id, group, self, cells: cells.length, x: m.x[c], y: m.y[c] }); } };
     add(M, false, true, m.byHolder.get(M) || []);
     for (const [h, cells] of m.byHolder) {
       if (h === M) continue;
@@ -266,9 +277,9 @@ export function makeRoutes(w) {
     if (!m.hex) return no("not-hex");
     const ca = cellsOf(m, a), cb = cellsOf(m, b);
     if (!ca.length || !cb.length) return no("no-cell");
-    const start = middle(m, ca), end = middle(m, cb);
+    const start = middle(m, ca, swim), end = middle(m, cb, swim);
     const r = quickest(m, start, end, slow, swim);
-    if (!r) return no(!swim && quickest(m, start, end, slow, true) ? "swim" : "blocked");
+    if (!r) return no(!swim && quickest(m, middle(m, ca, true), middle(m, cb, true), slow, true) ? "swim" : "blocked");
     const grid = w.inherit(M, "grid"), ok = validGrid(grid);
     const pace = t.pace && Number.isFinite(t.pace.size) && t.pace.size > 0 && typeof t.pace.unit === "string" ? t.pace : null;
     const metres = (u) => (Object.hasOwn(METRES, u) ? METRES[u] : null);
