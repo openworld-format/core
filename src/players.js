@@ -163,11 +163,11 @@ export function playerView(doc, state, options = {}) {
     if (typeof s !== "string") return undefined;
     if (!s.includes("[") && !s.includes("]")) return s;
     const defs = new Map();
-    let t = s.replace(/^( {0,3}\[)([^\]\n]+)(\]:[ \t]*)(\S+)([^\n]*)$/gm, (all_, a, label, b, target, rest) => {
+    let t = s.replace(/^( {0,3}\[)([^\]\n]+)(\]:[ \t]*)(\S+)([^\n]*)(\n?)/gm, (all_, a, label, b, target, rest, nl) => {
       const r = refOf(target);
       defs.set(label.toLowerCase(), r);
       if (!r) return all_;
-      return r.known ? `${a}${label}${b}${r.text}${rest}` : "";
+      return r.known ? `${a}${label}${b}${r.text}${rest}${nl}` : "";
     });
     t = t.replace(/\[\[([^\]\n|]*)(?:\|([^\]\n]*))?\]\]/g, (m, id, label) => {
       const r = refOf(id.trim());
