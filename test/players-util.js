@@ -283,9 +283,10 @@ export function contained(oldView, newView, doneNow) {
       let j = 0;
       for (const x of a) {
         if (typeof x === "string" && gone.has(x)) continue; // a defeated mob is no longer pointed to
-        while (j < b.length && JSON.stringify(b[j]) !== JSON.stringify(x) && !(typeof x === "object" && x && subOk(x, b[j]))) j++;
-        if (j >= b.length) return problems.push(`${path}: ${JSON.stringify(x)} lost`);
-        j++;
+        const matches = (y) => JSON.stringify(y) === JSON.stringify(x) || (typeof x === "object" && x && subOk(x, y));
+        const at = b.findIndex((y, i) => i >= j && matches(y));
+        if (at < 0) return problems.push(`${path}: ${JSON.stringify(x)} lost`);
+        j = at + 1;
       }
       return;
     }

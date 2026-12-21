@@ -293,3 +293,22 @@ test("rename is called for nothing that does not go out, links included", () => 
   playerView(doc, { visited: ["r", "far"], flags: {} }, { here: "r", rename: (id) => { known.push(id); return `n-${id}`; } });
   assert.deepEqual([...new Set(known)].sort(), ["far", "r"]);
 });
+
+// ---------- Sonar: definition lines with line ends `.` does not match ----------
+
+test("a reference definition that ends in \\r, U+2028 or U+2029 does not send an id that is not known", () => {
+  const doc = (d) => world([{ id: "r", type: "location", name: "R", description: d }, { id: "far", type: "location", name: "Far", parent: "r" }]);
+  for (const end of ["\r", "\u2028", "\u2029", "\r\n"]) {
+    const v = view(doc(`See [x][a].\n\n[a]: #far${end}more\n[b]: far ${end} t`), ["r"]);
+    assert.ok(!JSON.stringify(v).includes("far"), JSON.stringify(v.world.objects[0].description));
+  }
+});
+
+test("a line of 200,000 characters that is nearly a definition takes well under 100 ms", () => {
+  const doc = (d) => world([{ id: "r", type: "location", name: "R", description: d }]);
+  for (const text of [`[a]: ${"x".repeat(200000)}\u2028y`, `[a]: ${"x".repeat(200000)}\r`, `[${"a".repeat(200000)}`, `   [${"a[".repeat(100000)}`, `[a]:${" ".repeat(200000)}`, `[a]: ${"#".repeat(200000)}\n`]) {
+    let ms = Infinity;
+    for (let k = 0; k < 3; k++) { const t = performance.now(); view(doc(text), ["r"]); ms = Math.min(ms, performance.now() - t); }
+    assert.ok(ms < 100, `${ms.toFixed(0)} ms for ${JSON.stringify(text.slice(0, 20))}`);
+  }
+});

@@ -264,22 +264,38 @@ function build(doc, state, options, idsOnly) {
   // `[[id]]` or `[[id|x]]`, or a reference definition. Known ids are renamed; any other id-like target, whether
   // such an object exists or not (so that the text does not depend on it), goes, and the words of the link stay.
   const refOf = (target) => {
-    const m = /^(\s*<?)((?:#|owf:)?\/?)([^\s>]*)([\s\S]*)$/.exec(target);
+    const m = /^(\s*<?)((?:#|owf:)?\/?)([^\s>]*)/.exec(target);
+    const tail = target.slice(m[0].length);
     let token = m[3];
     try { token = decodeURIComponent(token); } catch { return null; }
     const parts = token.split("/");
     if (!parts.every((x) => ID.test(x))) return null;
     const known = parts.every((x) => outIds.has(x));
-    return { parts, known, text: known ? `${m[1]}${m[2]}${parts.map(rn).join("/")}${m[4]}` : "" };
+    return { parts, known, text: known ? `${m[1]}${m[2]}${parts.map(rn).join("/")}${tail}` : "" };
   };
   // one pass, with the next `]`, `|`, `)` and line end of each place looked up in tables, so that the time is linear
   const nextOf = (t, a, b, c) => { const n = t.length, out = new Int32Array(n + 2); out[n] = out[n + 1] = n; for (let i = n - 1; i >= 0; i--) { const ch = t[i]; out[i] = ch === a || ch === b || ch === c ? i : out[i + 1]; } return out; };
+  const SPACE = /\s/;
+  /** a reference definition line `[label]: target rest` as [, `[`, label, `]: `, target, rest], or null; a scan, not a regex,
+   *  whatever line ends are in the line */
+  const definitionOf = (line) => {
+    let i = 0;
+    while (i < 3 && line[i] === " ") i++;
+    if (line[i] !== "[") return null;
+    const close = line.indexOf("]", i + 1);
+    if (close < 0 || close === i + 1 || line[close + 1] !== ":") return null;
+    let j = close + 2;
+    while (line[j] === " " || line[j] === "\t") j++;
+    const start = j;
+    while (j < line.length && !SPACE.test(line[j])) j++;
+    return j === start ? null : [line, line.slice(0, i + 1), line.slice(i + 1, close), line.slice(close, start), line.slice(start, j), line.slice(j)];
+  };
   const linkOnly = (s) => {
     if (typeof s !== "string") return undefined;
     if (!s.includes("[")) return s;
     const defs = new Map(), kept = [];
     for (const line of s.split("\n")) {
-      const m = /^( {0,3}\[)([^\]]+)(\]:[ \t]*)(\S+)(.*)$/.exec(line);
+      const m = definitionOf(line);
       if (!m || m[4].length > 512) { kept.push(line); continue; }
       const r = refOf(m[4]);
       defs.set(m[2].toLowerCase(), r);
