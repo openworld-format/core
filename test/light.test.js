@@ -550,3 +550,8 @@ test("large sources too dear to spread do not starve the small ones after them",
   assert.equal(r.at(M - 3, M - 1), "bright");
   assert.ok(r.work <= MAX_LIGHT_WORK + 5000);
 });
+
+test("a source named under two keys lights from the cells of both (0.16)", () => {
+  const w = flat("L........P", [lamp("lamp", "m", { bright: 5, dim: 5 }), { id: "post", type: "fixture", parent: "m" }], { legend: { L: "lamp", P: ["lamp", "post"] } }, { version: "0.16" });
+  assert.deepEqual(row(w.lightOnMap("m", null, { flags: {} })), ["bright", "bright", ...Array(6).fill("dark"), "bright", "bright"]);
+});

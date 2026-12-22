@@ -356,3 +356,14 @@ test("a legend list keeps the ids the players may see (0.16)", () => {
   assert.deepEqual(legendOf({}), { D: ["door", "post"] });
   assert.deepEqual(legendOf({ flags: { "post:shown": false } }), { D: "door" });
 });
+
+test("a hidden id under two legend keys leaves both (0.16)", () => {
+  const doc = { format: "openworld", version: "0.16", world: { title: "t" }, objects: [
+    { id: "r", type: "location", shape: "P.\nX.", legend: { P: "post", X: ["post", "pit"] } },
+    { id: "post", type: "fixture", parent: "r" },
+    { id: "pit", type: "fixture", parent: "r" },
+  ] };
+  const legend = (flags) => playerView(doc, { flags }, { here: "r", rename: (id) => id }).world.objects.find((o) => o.id === "r").legend;
+  assert.deepEqual(legend({}), { P: "post", X: ["post", "pit"] });
+  assert.deepEqual(legend({ "post:shown": false }), { X: "pit" });
+});

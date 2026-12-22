@@ -318,3 +318,32 @@ test("single ids behave as before", () => {
   const w = readWorld(doc);
   assert.equal(w.direction(w.get("door"), "b"), "n");
 });
+
+test("an id under several keys: a pit across three cells sharing one cell with a door (0.16)", () => {
+  const w = shared([
+    room("r", { x: 0, y: 0 }, "P..\nPX.\nP..", { P: "pit", X: ["pit", "door"] }),
+    { id: "pit", type: "trap", parent: "r" },
+    { id: "out", type: "location", parent: "g" },
+    door("door", "r", "out"),
+  ]);
+  const sh = w.shapeOf("r"), legend = w.get("r").legend;
+  assert.deepEqual(DMShape.glyphsFor(legend, "pit"), ["P", "X"]);
+  assert.equal(DMShape.glyphFor(legend, "pit"), "P");
+  assert.deepEqual(DMShape.glyphsFor(legend, "door"), ["X"]);
+  assert.deepEqual(DMShape.glyphsFor(legend, "none"), []);
+  assert.equal(DMShape.cellsOfId(sh, legend, "pit").length, 4);
+  assert.deepEqual(DMShape.cellsOfId(sh, legend, "door"), [[1, 1]]);
+  assert.equal(w.derive(w.get("door"), "a").reason, "floor", "one cell, no outer edge");
+});
+
+test("a passage under two keys takes the edge both its cells share, and faces the other end's cells under two keys (0.16)", () => {
+  const w = shared([
+    room("c", { x: 0, y: 0 }, "A.\nB.", { A: "dr", B: ["dr", "post"] }),
+    { id: "post", type: "fixture", parent: "c" },
+    room("e", { x: -1, y: 0 }, "E\nF", { E: "dr", F: ["dr", "other"] }),
+    { id: "other", type: "fixture", parent: "e" },
+    door("dr", "c", "e"),
+  ]);
+  assert.equal(w.wallEdge(w.get("dr"), "a"), "left");
+  assert.equal(w.direction(w.get("dr"), "a"), "w");
+});

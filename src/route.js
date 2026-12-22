@@ -108,9 +108,9 @@ export function makeRoutes(w) {
     for (const p of w.passages) for (const end of ["a", "b"]) {
       const h = p[end], cells = out.byHolder.get(h);
       if (!cells || !shapes.has(h)) continue;
-      const g = S.glyphFor(w.get(h).legend, p.id), edge = g && w.wallEdge(p, end), k = dirs.indexOf(edge);
+      const g = S.glyphsFor(w.get(h).legend, p.id), edge = g.length && w.wallEdge(p, end), k = dirs.indexOf(edge);
       if (k < 0) continue;
-      for (const i of cells) if (out.glyph[i] === g) { const at = `${i}|${k}`; if (!drawn.has(at)) drawn.set(at, []); drawn.get(at).push({ p, end }); }
+      for (const i of cells) if (g.includes(out.glyph[i])) { const at = `${i}|${k}`; if (!drawn.has(at)) drawn.set(at, []); drawn.get(at).push({ p, end }); }
     }
     // the directed steps that can be taken, by cell; walls are borders (§8.3)
     const joins = (end, holder) => (holder === M ? end === M : end === holder || w.within(end, holder));

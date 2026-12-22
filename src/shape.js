@@ -106,18 +106,20 @@
   const legendIds = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : typeof value === "string" ? [value] : []);
   // the ids in the cells drawn with a character (all of them for a list), [] for a character not in the legend
   const idsAt = (legend, glyph) => (legend && Object.hasOwn(legend, glyph) ? legendIds(legend[glyph]) : []);
-  // the character whose legend value is `id` or a list that holds it, or null
-  const glyphFor = (legend, id) => Object.keys(legend || {}).find((g) => legendIds(legend[g]).includes(id)) ?? null;
-  // the cells of an id: [[x, y], ...], [] when it is not in the legend
-  const cellsOfId = (shape, legend, id) => { const g = glyphFor(legend, id); return g ? cells(shape, g) : []; };
+  // every character whose legend value is `id` or a list that holds it ([] when none): an id MAY be named under several keys
+  // when one of them is a list (from 0.16)
+  const glyphsFor = (legend, id) => Object.keys(legend || {}).filter((g) => legendIds(legend[g]).includes(id));
+  // one such character (the first), or null
+  const glyphFor = (legend, id) => glyphsFor(legend, id)[0] ?? null;
+  // the cells of an id, those of all its characters: [[x, y], ...], [] when it is not in the legend
+  const cellsOfId = (shape, legend, id) => glyphsFor(legend, id).flatMap((g) => cells(shape, g));
 
   // The edge of a passage's cells that is the door, as a grid direction.
   // `across(x, y, gridDir)` (optional) says whether the cell across that edge is the other
   // end's cell for the same passage; it settles corners when both ends are placed.
   // -> { gridDir, direction, reason }: reason is "absent", "floor" or "ambiguous"
   function derive(shape, legend, id, up, across) {
-    const g = glyphFor(legend, id);
-    const list = g ? cells(shape, g) : [];
+    const list = cellsOfId(shape, legend, id);
     if (!list.length) return { gridDir: null, direction: null, reason: "absent" };
     let common = null;
     for (const [x, y] of list) {
@@ -134,15 +136,16 @@
   }
 
   // `across` for derive(), when both rooms are placed on the same grid by their origins
-  const acrossFn = (shape, origin, other, otherOrigin, otherGlyph) => (x, y, d) => {
-    if (!otherGlyph) return false;
-    if (shape.mapStep && other.atMap) { const c = shape.mapStep(x, y, d); return !!c && other.atMap(...c) === otherGlyph; }
+  const acrossFn = (shape, origin, other, otherOrigin, otherGlyphs) => (x, y, d) => {
+    const mine = [].concat(otherGlyphs || []); // a character, or all the characters of the other end's id
+    if (!mine.length) return false;
+    if (shape.mapStep && other.atMap) { const c = shape.mapStep(x, y, d); return !!c && mine.includes(other.atMap(...c)); }
     const [nx, ny] = shape.step(x, y, d);
-    return other.at(origin.x + nx - otherOrigin.x, origin.y + ny - otherOrigin.y) === otherGlyph;
+    return mine.includes(other.at(origin.x + nx - otherOrigin.x, origin.y + ny - otherOrigin.y));
   };
 
   // a site standing on one cell of its parent's grid (SPEC §7.4, from 0.9): the text of a one-cell
   // shape of that grid's kind, for a cell on row y (a hex on an odd row is a shifted one)
   const siteText = (hex, y) => (!hex ? "." : y % 2 === 1 ? ">." : ".\n>");
-  root.DMShape = { parse, grid, siteText, cells, outward, derive, acrossFn, glyphFor, legendIds, idsAt, cellsOfId, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
+  root.DMShape = { parse, grid, siteText, cells, outward, derive, acrossFn, glyphFor, glyphsFor, legendIds, idsAt, cellsOfId, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
 })(globalThis);

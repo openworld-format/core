@@ -4,7 +4,7 @@
 
 For OWF 0.16.
 
-- Several things in one cell (SPEC §8.2, §8.7): a `legend` value may be a list of ids. `DMShape.legendIds(value)` gives the ids of a legend value (a string gives one, a list its ids), `DMShape.idsAt(legend, glyph)` the ids in the cells of a character, and `DMShape.cellsOfId(shape, legend, id)` the cells of an id. `DMShape.glyphFor(legend, id)` now also finds the character whose list holds `id`; for single ids nothing changes. Sides of passages (`direction`, `derive`, `wallEdge`, exits), routes, light sources and `playerView` use them, so each passage of a shared cell finds its side on its own. `playerView` keeps the ids of a list that go out (one id is written as an id, none drops the mark).
+- Several things in one cell (SPEC §8.2, §8.7): a `legend` value may be a list of ids. `DMShape.legendIds(value)` gives the ids of a legend value (a string gives one, a list its ids), `DMShape.idsAt(legend, glyph)` the ids in the cells of a character, and `DMShape.cellsOfId(shape, legend, id)` the cells of an id. `DMShape.glyphFor(legend, id)` now also finds the character whose list holds `id`; for single ids nothing changes. An id may also be named under several keys when one of them is a list (a pit `P: pit` across three cells and `X: [pit, door]` in the cell it shares with a door): `DMShape.glyphsFor(legend, id)` gives all its characters (`[]` for none), `cellsOfId` the cells of all of them, and `glyphFor` the first one, for existing callers. Sides of passages (`direction`, `derive`, `wallEdge`, exits), routes, light sources and `playerView` use them, so each passage of a shared cell finds its side on its own. `playerView` keeps the ids of a list that go out (one id is written as an id, none drops the mark).
 
 ## 0.11.0 — 2026-12-21
 
