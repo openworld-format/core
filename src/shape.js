@@ -102,7 +102,14 @@
   // a grid direction as a true compass direction; hex sides take the nearest of the eight
   const toCompass = (gridDir, up) => COMPASS8[mod(Math.round((90 - ANGLE[gridDir] + 90 * quarter(up)) / 45), 8)];
 
-  const glyphFor = (legend, id) => Object.keys(legend || {}).find((g) => legend[g] === id) ?? null;
+  // the ids a legend value names: one id, or (from format 0.16) a list of them
+  const legendIds = (value) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : typeof value === "string" ? [value] : []);
+  // the ids in the cells drawn with a character (all of them for a list), [] for a character not in the legend
+  const idsAt = (legend, glyph) => (legend && Object.hasOwn(legend, glyph) ? legendIds(legend[glyph]) : []);
+  // the character whose legend value is `id` or a list that holds it, or null
+  const glyphFor = (legend, id) => Object.keys(legend || {}).find((g) => legendIds(legend[g]).includes(id)) ?? null;
+  // the cells of an id: [[x, y], ...], [] when it is not in the legend
+  const cellsOfId = (shape, legend, id) => { const g = glyphFor(legend, id); return g ? cells(shape, g) : []; };
 
   // The edge of a passage's cells that is the door, as a grid direction.
   // `across(x, y, gridDir)` (optional) says whether the cell across that edge is the other
@@ -137,5 +144,5 @@
   // a site standing on one cell of its parent's grid (SPEC §7.4, from 0.9): the text of a one-cell
   // shape of that grid's kind, for a cell on row y (a hex on an odd row is a shifted one)
   const siteText = (hex, y) => (!hex ? "." : y % 2 === 1 ? ">." : ".\n>");
-  root.DMShape = { parse, grid, siteText, cells, outward, derive, acrossFn, glyphFor, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
+  root.DMShape = { parse, grid, siteText, cells, outward, derive, acrossFn, glyphFor, legendIds, idsAt, cellsOfId, toCompass, quarter, GRID, HEX, STEP, BUILT_IN, COMPASS4, COMPASS8, SHIFT, ROAD };
 })(globalThis);

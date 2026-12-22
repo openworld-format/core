@@ -343,3 +343,16 @@ test("shown: true sends a thing that the rules would keep out, as an ordinary on
   }
   assert.ok(tried > 150, `${tried} things`);
 });
+
+test("a legend list keeps the ids the players may see (0.16)", () => {
+  const objects = (extra) => [
+    { id: "r", type: "location", shape: "...\n.D.", legend: { D: ["door", "post"] } },
+    { id: "out", type: "location" },
+    { id: "door", type: "passage", nature: "door", a: "r", b: "out", side_a: { direction: "s" } },
+    { id: "post", type: "fixture", parent: "r", ...extra },
+  ];
+  const legendOf = (extra) => playerView({ format: "openworld", version: "0.16", world: { title: "t" }, objects: objects(extra) }, {}, { here: "r", rename: (id) => id })
+    .world.objects.find((o) => o.id === "r").legend;
+  assert.deepEqual(legendOf({}), { D: ["door", "post"] });
+  assert.deepEqual(legendOf({ hidden: true }), { D: "door" });
+});
