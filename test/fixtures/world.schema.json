@@ -188,7 +188,13 @@
         "legend": {
           "type": "object",
           "propertyNames": { "pattern": "^[^.#> \\t\\r\\n]$" },
-          "additionalProperties": { "$ref": "#/$defs/id" }
+          "description": "A character stands for one id or, since 0.16, for a list of at least two different ids. See SPEC.md §8.2.",
+          "additionalProperties": {
+            "oneOf": [
+              { "$ref": "#/$defs/id" },
+              { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } }
+            ]
+          }
         },
         "terrain": {
           "type": "object",

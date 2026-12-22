@@ -122,8 +122,8 @@ export function makeLight(w) {
     const sh = w.shapeOf(loc), origin = loc === m.M ? { x: 0, y: 0 } : holder.origin;
     for (const a of w.up(o.id)) {
       if (a.type === "location") break;
-      const g = S.glyphFor(holder.legend, a.id);
-      if (g) return !sh || !origin || m.sf ? [] : S.cells(sh, g).map(([x, y]) => m.index.get(`${origin.x + x},${origin.y + y}`)).filter((i) => i !== undefined);
+      const named = S.glyphsFor(holder.legend, a.id).length > 0;
+      if (named) return !sh || !origin || m.sf ? [] : S.cellsOfId(sh, holder.legend, a.id).map(([x, y]) => m.index.get(`${origin.x + x},${origin.y + y}`)).filter((i) => i !== undefined);
     }
     const held = m.byHolder.get(loc) || [];
     return held.length ? [plan.middle(m, held, false, loc, true)] : [];

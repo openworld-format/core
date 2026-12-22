@@ -1,7 +1,7 @@
 // Reading a world (SPEC §11, §13) and lifting a YAML folder (§14.3).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readWorld, liftFolder, older } from "../src/index.js";
+import { readWorld, liftFolder, older, DMShape } from "../src/index.js";
 
 const doc = { format: "openworld", version: "0.7", world: { title: "t", grid: { size: 5, unit: "ft" } }, objects: [
   { id: "village", type: "location" },
@@ -256,4 +256,94 @@ test("grid geometry without a shape", async () => {
   const s = DMShape.parse(".A.\n>...");
   assert.deepEqual(s.centre(1, 1), DMShape.grid(true).centre(1, 1));
   assert.deepEqual(s.cellAt(...s.centre(2, 1)), [2, 1]);
+});
+
+// shared cells (0.16): a legend value may be a list of ids
+const shared = (objects, version = "0.16") => readWorld({ format: "openworld", version, world: { title: "t" }, objects: [
+  { id: "g", type: "location" },
+  ...objects,
+] });
+const room = (id, origin, shape, legend) => ({ id, type: "location", parent: "g", origin, shape, legend });
+const door = (id, a, b, extra = {}) => ({ id, type: "passage", nature: "door", a, b, ...extra });
+
+test("a corner cell with two doors to two neighbours on the grid: each finds its own side (0.16)", () => {
+  const w = shared([
+    room("c", { x: 0, y: 0 }, "..\n.X", { X: ["east-door", "south-door"] }),
+    room("e", { x: 2, y: 1 }, "E.", { E: "east-door" }),
+    room("s", { x: 1, y: 2 }, "S", { S: "south-door" }),
+    door("east-door", "c", "e"), door("south-door", "c", "s"),
+  ]);
+  assert.equal(w.direction(w.get("east-door"), "a"), "e");
+  assert.equal(w.direction(w.get("south-door"), "a"), "s");
+  assert.equal(w.wallEdge(w.get("east-door"), "a"), "right");
+  assert.equal(w.wallEdge(w.get("south-door"), "a"), "down");
+});
+
+test("a corner cell with two doors and written directions (0.16)", () => {
+  const w = shared([
+    room("c", { x: 0, y: 0 }, "..\n.X", { X: ["east-door", "south-door"] }),
+    { id: "n1", type: "location" }, { id: "n2", type: "location" },
+    door("east-door", "c", "n1", { side_a: { direction: "e" } }), door("south-door", "c", "n2", { side_a: { direction: "s" } }),
+  ]);
+  assert.equal(w.derive(w.get("east-door"), "a").reason, "ambiguous");
+  assert.equal(w.wallEdge(w.get("east-door"), "a"), "right");
+  assert.equal(w.wallEdge(w.get("south-door"), "a"), "down");
+});
+
+test("a door and a trap in one cell are both found in it (0.16)", () => {
+  const w = shared([
+    room("r", { x: 0, y: 0 }, "...\n.D.", { D: ["door", "trap"] }),
+    { id: "trap", type: "trap", parent: "r" },
+    { id: "out", type: "location", parent: "g" },
+    door("door", "r", "out", { side_a: { direction: "s" } }),
+  ]);
+  const sh = w.shapeOf("r"), legend = w.get("r").legend;
+  assert.deepEqual(DMShape.idsAt(legend, "D"), ["door", "trap"]);
+  assert.deepEqual(DMShape.cellsOfId(sh, legend, "door"), [[1, 1]]);
+  assert.deepEqual(DMShape.cellsOfId(sh, legend, "trap"), [[1, 1]]);
+  assert.equal(DMShape.glyphFor(legend, "trap"), "D");
+  assert.equal(w.direction(w.get("door"), "a"), "s");
+});
+
+test("single ids behave as before", () => {
+  const legend = { A: "a", B: ["b", "c"] };
+  assert.deepEqual(DMShape.legendIds("a"), ["a"]);
+  assert.deepEqual(DMShape.legendIds(["b", "c"]), ["b", "c"]);
+  assert.deepEqual(DMShape.legendIds(undefined), []);
+  assert.deepEqual(DMShape.idsAt(legend, "A"), ["a"]);
+  assert.deepEqual(DMShape.idsAt(legend, "Z"), []);
+  assert.equal(DMShape.glyphFor(legend, "a"), "A");
+  assert.equal(DMShape.glyphFor(legend, "c"), "B");
+  assert.equal(DMShape.glyphFor(legend, "z"), null);
+  const w = readWorld(doc);
+  assert.equal(w.direction(w.get("door"), "b"), "n");
+});
+
+test("an id under several keys: a pit across three cells sharing one cell with a door (0.16)", () => {
+  const w = shared([
+    room("r", { x: 0, y: 0 }, "P..\nPX.\nP..", { P: "pit", X: ["pit", "door"] }),
+    { id: "pit", type: "trap", parent: "r" },
+    { id: "out", type: "location", parent: "g" },
+    door("door", "r", "out"),
+  ]);
+  const sh = w.shapeOf("r"), legend = w.get("r").legend;
+  assert.deepEqual(DMShape.glyphsFor(legend, "pit"), ["P", "X"]);
+  assert.equal(DMShape.glyphFor(legend, "pit"), "P");
+  assert.deepEqual(DMShape.glyphsFor(legend, "door"), ["X"]);
+  assert.deepEqual(DMShape.glyphsFor(legend, "none"), []);
+  assert.equal(DMShape.cellsOfId(sh, legend, "pit").length, 4);
+  assert.deepEqual(DMShape.cellsOfId(sh, legend, "door"), [[1, 1]]);
+  assert.equal(w.derive(w.get("door"), "a").reason, "floor", "one cell, no outer edge");
+});
+
+test("a passage under two keys takes the edge both its cells share, and faces the other end's cells under two keys (0.16)", () => {
+  const w = shared([
+    room("c", { x: 0, y: 0 }, "A.\nB.", { A: "dr", B: ["dr", "post"] }),
+    { id: "post", type: "fixture", parent: "c" },
+    room("e", { x: -1, y: 0 }, "E\nF", { E: "dr", F: ["dr", "other"] }),
+    { id: "other", type: "fixture", parent: "e" },
+    door("dr", "c", "e"),
+  ]);
+  assert.equal(w.wallEdge(w.get("dr"), "a"), "left");
+  assert.equal(w.direction(w.get("dr"), "a"), "w");
 });

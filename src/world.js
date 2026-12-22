@@ -169,7 +169,7 @@ export function readWorld(doc) {
     if (here?.origin && there && !(there.origin && mapOf(there.id) === map))
       for (const o of up(there.id)) if (o.origin && mapOf(o.id) === map && isSiteMark(o)) return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(o.id), o.origin, ".");
     if (!here?.origin || !there?.origin || mapOf(there.id) !== map || (here.level ?? null) !== (there.level ?? null) || !shapeOf(there.id)) return null;
-    return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(there.id), there.origin, S.glyphFor(there.legend, p.id));
+    return S.acrossFn(shapeOf(here.id), here.origin, shapeOf(there.id), there.origin, S.glyphsFor(there.legend, p.id));
   };
   /** what the shape at end `end` says of passage p (§8.7): { gridDir, direction, reason } */
   const derive = (p, end) => {
@@ -177,7 +177,7 @@ export function readWorld(doc) {
     if (!sh) return { gridDir: null, direction: null, reason: "absent" };
     const r = S.derive(sh, loc.legend, p.id, inherit(loc.id, "orientation")?.up, across(p, end));
     // on a sphere the side's direction depends on the cell it is on (§8.10)
-    if (r.gridDir && sh.surface) r.direction = compassOf(loc.id, ...S.cells(sh, S.glyphFor(loc.legend, p.id))[0], r.gridDir);
+    if (r.gridDir && sh.surface) r.direction = compassOf(loc.id, ...S.cellsOfId(sh, loc.legend, p.id)[0], r.gridDir);
     return r;
   };
   /** the direction of an end: written, or derived from the shape (§9.3) */
@@ -191,7 +191,7 @@ export function readWorld(doc) {
     const r = derive(p, end);
     if (r.gridDir || (r.reason !== "ambiguous" && r.reason !== "floor")) return r.gridDir;
     const loc = get(p[end]), sh = shapeOf(p[end]), up_ = inherit(loc.id, "orientation")?.up;
-    const cells = S.cells(sh, S.glyphFor(loc.legend, p.id)), w = p[`side_${end}`]?.direction;
+    const cells = S.cellsOfId(sh, loc.legend, p.id), w = p[`side_${end}`]?.direction;
     // from 0.12, a written compass direction also puts a passage on that side of a cell that has no
     // outer edge there: a cave mouth in the side of a hex of mountain (§8.7)
     const open = !older(version, "0.12");

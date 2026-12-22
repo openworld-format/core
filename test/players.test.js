@@ -343,3 +343,46 @@ test("shown: true sends a thing that the rules would keep out, as an ordinary on
   }
   assert.ok(tried > 150, `${tried} things`);
 });
+
+test("a legend list keeps the ids the players may see (0.16)", () => {
+  const objects = () => [
+    { id: "r", type: "location", shape: "...\n.D.", legend: { D: ["door", "post"] } },
+    { id: "out", type: "location" },
+    { id: "door", type: "passage", nature: "door", a: "r", b: "out", side_a: { direction: "s" } },
+    { id: "post", type: "fixture", parent: "r" },
+  ];
+  const legendOf = (state) => playerView({ format: "openworld", version: "0.16", world: { title: "t" }, objects: objects() }, state, { here: "r", rename: (id) => id })
+    .world.objects.find((o) => o.id === "r").legend;
+  assert.deepEqual(legendOf({}), { D: ["door", "post"] });
+  assert.deepEqual(legendOf({ flags: { "post:shown": false } }), { D: "door" });
+});
+
+test("a hidden id under two legend keys leaves both (0.16)", () => {
+  const doc = { format: "openworld", version: "0.16", world: { title: "t" }, objects: [
+    { id: "r", type: "location", shape: "P.\nX.", legend: { P: "post", X: ["post", "pit"] } },
+    { id: "post", type: "fixture", parent: "r" },
+    { id: "pit", type: "fixture", parent: "r" },
+  ] };
+  const legend = (flags) => playerView(doc, { flags }, { here: "r", rename: (id) => id }).world.objects.find((o) => o.id === "r").legend;
+  assert.deepEqual(legend({}), { P: "post", X: ["post", "pit"] });
+  assert.deepEqual(legend({ "post:shown": false }), { X: "pit" });
+});
+
+test("a list cut down to an id another key names leaves one plain key for it (0.16)", () => {
+  const view = (legend, shape, flags) => playerView({ format: "openworld", version: "0.16", world: { title: "t" }, objects: [
+    { id: "r", type: "location", shape, legend },
+    { id: "post", type: "fixture", parent: "r" }, { id: "pit", type: "fixture", parent: "r" }, { id: "trap", type: "fixture", parent: "r" },
+  ] }, { flags }, { here: "r", rename: (id) => id }).world.objects.find((o) => o.id === "r");
+  const plainTwice = (legend) => {
+    const ids = Object.values(legend).filter((v) => typeof v === "string");
+    return ids.length !== new Set(ids).size;
+  };
+  const one = view({ P: "post", X: ["post", "pit"] }, "P.X\n.X.", { "pit:shown": false });
+  assert.deepEqual(one.legend, { P: "post" });
+  assert.equal(one.shape, "P.P\n.P.");
+  assert.equal(plainTwice(one.legend), false);
+  const two = view({ X: ["post", "pit"], Y: ["post", "trap"] }, "X.Y\n.XY", { "pit:shown": false, "trap:shown": false });
+  assert.deepEqual(two.legend, { X: "post" });
+  assert.equal(two.shape, "X.X\n.XX");
+  assert.equal(plainTwice(two.legend), false);
+});

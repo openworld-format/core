@@ -50,6 +50,10 @@ w.inferLevels("inn");                           // the levels an older world's u
 w.surfaceOf("world")?.step(0, 4, "left");       // on a cylinder or a sphere, the cell across a side (format 0.14)
 const plan = DMShape.parse("..D..\n.....");     // a text floor plan
 DMShape.derive(plan, { D: "front-door" }, "front-door", "n"); // { gridDir: "up", direction: "n", reason: null }
+DMShape.legendIds(["door", "trap"]);            // ["door", "trap"]: the ids of a legend value (a string gives one id; a list, format 0.16)
+DMShape.idsAt({ X: ["door", "trap"] }, "X");    // ["door", "trap"]: the ids in the cells of a character
+DMShape.glyphsFor({ P: "pit", X: ["pit", "door"] }, "pit"); // ["P", "X"]: every character that names an id (glyphFor gives the first)
+DMShape.cellsOfId(plan, { D: "front-door" }, "front-door"); // [[2, 0]]: the cells of an id, of all its characters
 
 const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // parsed YAML files
 ```
@@ -79,7 +83,7 @@ What no function can know: names and descriptions say what their authors wrote. 
 
 ## Format versions
 
-This package follows OpenWorld Format 0.15. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.
+This package follows OpenWorld Format 0.16. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.
 
 ## License
 

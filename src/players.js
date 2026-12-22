@@ -476,9 +476,25 @@ function build(doc, state, options, idsOnly) {
     }
     const legendIn = isObj(o.legend) ? o.legend : {}, terrainIn = isObj(o.terrain) ? o.terrain : {};
     const legend = {}, terrain = {};
-    for (const [g, id] of Object.entries(legendIn)) if ([...g].length === 1 && typeof id === "string" && markKept(o, id)) legend[g] = rn(id);
+    for (const [g, value] of Object.entries(legendIn)) {
+      // a list (from 0.16) keeps the ids that go out: none drops the mark, one is written as an id
+      const kept = [...g].length === 1 ? DMShape.legendIds(value).filter((id) => markKept(o, id)).map(rn) : [];
+      if (kept.length) legend[g] = kept.length === 1 ? kept[0] : kept;
+    }
     for (const [g, k] of Object.entries(terrainIn)) if ([...g].length === 1 && idOf(k)) { terrain[g] = k; usedKinds.add(k); }
-    const shape = typeof o.shape === "string" ? cleanShape(o.shape, legend, terrain, legendIn) : undefined;
+    // a list that lost ids may be left with one that another key already names as an id (§8.2 rule 7): its cells are
+    // drawn with that key, and it goes; a key that was an id keeps the id over one that became so
+    const plainKey = new Map(), merge = new Map();
+    const plains = Object.keys(legend).filter((g) => typeof legend[g] === "string");
+    for (const g of [...plains.filter((c) => typeof legendIn[c] === "string"), ...plains.filter((c) => typeof legendIn[c] !== "string")]) {
+      if (plainKey.has(legend[g])) merge.set(g, plainKey.get(legend[g])); else plainKey.set(legend[g], g);
+    }
+    for (const g of merge.keys()) delete legend[g];
+    const shapeIn = typeof o.shape === "string" && merge.size ? o.shape.replace(/\r/g, "").split("\n").map((row) => {
+      const marked = row.startsWith(">");
+      return (marked ? ">" : "") + [...(marked ? row.slice(1) : row)].map((c) => merge.get(c) ?? c).join("");
+    }).join("\n") : o.shape;
+    const shape = typeof shapeIn === "string" ? cleanShape(shapeIn, legend, terrain, legendIn) : undefined;
     const origin = isObj(o.origin) && nat(o.origin.x) !== undefined && nat(o.origin.y) !== undefined ? { x: o.origin.x, y: o.origin.y } : undefined;
     return pack([["id", rn(o.id)], ["type", "location"], ["name", secret ? undefined : text(o.name)], ["parent", parent],
       ["description", secret ? undefined : description(o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
