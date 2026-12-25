@@ -517,6 +517,7 @@ test("review: a taken hidden loot does not reveal itself to another party; away 
   g = ok(g, P({ do: "find", target: "hidden-chest" })).game;
   assert.equal(has("company", "hidden-chest"), true);
   // loot carried by a defeated mob shows when it is not hidden
+  assert.equal(has("company", "ogre-purse"), false, "what a living mob carries is not sent");
   g = ok(g, P({ do: "kill", target: "ogre" })).game;
   assert.equal(has("company", "ogre-purse"), true, "what a defeated mob carried shows when it is not hidden");
   // away on a loot

@@ -263,7 +263,7 @@ function build(doc, state, options, idsOnly, P = null) {
     // inside another thing (a pocket, a chest, a defeated band): it must itself have been found or taken
     const parent = get(o.parent);
     // (in a game's copy what a mob carried is reachable once it is defeated: it shows when not hidden, the gate has asked for the rest)
-    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !(P && parent.type === "mob") && !seen(o) && shownOf(o) !== true) ok = false;
+    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !(P && parent.type === "mob" && defeated(parent)) && !seen(o) && shownOf(o) !== true) ok = false;
     busy.delete(key);
     known.set(key, ok);
     return ok;
