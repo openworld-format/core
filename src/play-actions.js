@@ -8,7 +8,7 @@ import { placesPassed } from "./players.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
 /** the version of PLAY.md this reads and writes */
-export const PLAY_VERSION = "0.1";
+export const PLAY_VERSION = "0.2";
 /** the contained types of SPEC §6.1 */
 const CONTAINED = new Set(["mob", "loot", "clue", "npc", "trap", "fixture", "event", "encounter-table", "service", "document"]);
 const IN_LOCATION = ["location", "passage", "npc", "fixture", "loot", "event"];
@@ -52,7 +52,7 @@ function draft(game) {
   const objects = game.world.objects.slice(), pos = new Map();
   objects.forEach((o, i) => { if (!pos.has(o.id)) pos.set(o.id, i); });
   const d = {
-    game, objects, pos, changed: false, characters: game.characters, parties: game.parties, ended: game.ended,
+    game, objects, pos, changed: false, characters: game.characters, parties: game.parties, ended: game.ended, left: game.left ?? [],
     raw: (id) => (pos.has(id) ? objects[pos.get(id)] : undefined),
     res(id) {
       const o = d.raw(id), t = o?.from && d.raw(o.from);
@@ -71,7 +71,7 @@ function draft(game) {
     party: (id) => d.parties.find((p) => p.id === id),
     setParty(id, patch) { d.parties = d.parties.map((p) => (p.id === id ? { ...p, ...patch } : p)); },
     /** the ids of the characters and of the parties, ended ones too: one pool (PLAY.md §3.2) */
-    taken: (id) => d.characters.some((c) => c.id === id) || d.parties.some((p) => p.id === id) || d.ended.includes(id),
+    taken: (id) => d.characters.some((c) => c.id === id) || d.parties.some((p) => p.id === id) || d.ended.includes(id) || d.left.includes(id),
     children: (id) => objects.filter((o) => o.parent === id),
   };
   return d;
@@ -115,9 +115,20 @@ const became = (o, key, value, now = o[key]) => (now === value ? {} : { [key]: v
 // ---------- the actions ----------
 // `party`: "party" (names an existing party), "new" (the id of the new party in `form`), or "none"
 const ACTIONS = {
-  "add-character": { party: "none", req: { character: "id", name: "name" }, opt: { characteristics: "characteristics" }, run(d, a) {
-    if (d.taken(a.character)) fail("exists", `the id ${a.character} is already a character's or a party's`);
+  "add-character": { party: "optional", req: { character: "id", name: "name" }, opt: { characteristics: "characteristics" }, run(d, a, p) {
+    if (d.taken(a.character)) fail("exists", `the id ${a.character} is already a character's or a party's, or was a character's who left`);
     d.characters = [...d.characters, { id: a.character, name: a.name, ...(a.characteristics ? { characteristics: structuredClone(a.characteristics) } : {}) }];
+    if (p) d.setParty(p.id, { characters: [...p.characters, a.character] });
+  } },
+  "remove-character": { party: "none", req: { character: "id" }, run(d, a) {
+    if (d.left.includes(a.character)) fail("unknown-id", `the character ${a.character} has already left`);
+    if (!d.characters.some((c) => c.id === a.character)) fail("unknown-id", `the character ${a.character} is unknown`);
+    const p = d.parties.find((x) => x.characters.includes(a.character));
+    d.characters = d.characters.filter((c) => c.id !== a.character);
+    d.left = [...d.left, a.character];
+    if (!p) return;
+    if (p.characters.length === 1) { d.parties = d.parties.filter((x) => x.id !== p.id); d.ended = [...d.ended, p.id]; } // the last one: the party ends, as in a join
+    else d.setParty(p.id, { characters: p.characters.filter((c) => c !== a.character) });
   } },
   "set-characteristics": { party: "none", req: { character: "id" }, opt: { set: "characteristics", unset: "keys" }, run(d, a) {
     if (a.set === undefined && a.unset === undefined) fail("field", "`set` or `unset` is needed");
@@ -194,6 +205,8 @@ const ACTIONS = {
   } },
   encounter: { party: "party", req: { table: "id", entry: "nat" }, opt: { add: "id", parent: "id" }, run: encounter },
 
+  "knock-out": creatureAction((o) => became(o, "conscious", false, o.conscious !== false)),
+  wake: creatureAction((o) => became(o, "conscious", true, o.conscious !== false)),
   kill: creatureAction((o) => became(o, "alive", false, o.alive !== false)),
   revive: creatureAction((o) => became(o, "alive", true, o.alive !== false)),
   capture: creatureAction((o) => became(o, "captured", true, o.captured === true)),
@@ -394,16 +407,22 @@ function check(game, a) {
   const known = new Set([...BASE_KEYS, ...(spec.party === "none" ? [] : ["party"]), ...Object.keys(spec.req), ...Object.keys(spec.opt || {})]);
   for (const k of Object.keys(a)) if (!known.has(k)) fail("field", `${a.do} has no field \`${k}\``);
   if (a.note !== undefined && typeof a.note !== "string") fail("field", "`note` must be a string");
-  if (spec.party !== "none" && !isId(a.party)) fail("field", `${a.do} needs \`party\`, an id`);
+  if (spec.party === "optional" && a.party !== undefined && !isId(a.party)) fail("field", "`party` must be an id");
+  if (spec.party !== "none" && spec.party !== "optional" && !isId(a.party)) fail("field", `${a.do} needs \`party\`, an id`);
   for (const [k, kind] of Object.entries(spec.req)) {
     if (a[k] === undefined) fail("field", `${a.do} needs \`${k}\``);
     if (!KIND[kind](a[k])) fail("field", `\`${k}\` must be ${KIND_WORDS[kind]}`);
   }
   for (const [k, kind] of Object.entries(spec.opt || {})) if (a[k] !== undefined && !KIND[kind](a[k])) fail("field", `\`${k}\` must be ${KIND_WORDS[kind]}`);
   if (a.do === "go" && a.travel !== undefined) travellerOf(a.travel);
+  if (spec.party === "optional" && a.party !== undefined) {
+    const p = partyIn(game, a.party);
+    if (!p) fail("party", game.ended.includes(a.party) ? `the party ${a.party} has ended` : `the party ${a.party} has not been formed`);
+    return { spec, party: p };
+  }
   if (spec.party === "party") {
     const p = partyIn(game, a.party);
-    if (!p) fail("party", game.ended.includes(a.party) ? `the party ${a.party} ended in a join` : `the party ${a.party} has not been formed`);
+    if (!p) fail("party", game.ended.includes(a.party) ? `the party ${a.party} ended` : `the party ${a.party} has not been formed`);
     return { spec, party: p };
   }
   return { spec, party: null };
@@ -425,7 +444,7 @@ export function apply(game, action, options = {}) {
     const extra = spec.run(d, action, party, options) || {};
     const id = spec.party === "new" ? action.party : party?.id;
     const now = id ? d.party(id) : null;
-    const next = { ...game, characters: d.characters, parties: d.parties, ended: d.ended, applied: game.applied + 1 };
+    const next = { ...game, characters: d.characters, parties: d.parties, ended: d.ended, left: d.left, applied: game.applied + 1 };
     const info = game.world.world?.game;
     next.world = { ...game.world, ...(d.changed ? { objects: d.objects } : {}), world: info ? { ...game.world.world, game: { ...info, applied: next.applied } } : game.world.world };
     const night = now ? isNight(next, now) : null;
@@ -462,14 +481,14 @@ function pinDefaults(world) {
  * `world` is the parsed `.owf`, `play` the parsed play file; `options.sha256` the SHA-256 of the bytes of the `.owf` that was read
  * (`worldHash(bytes)`): when given it is compared with the one the play names; when not, the hash is not checked (`hashChecked` is false).
  * Gives the game: `{ world: copy, characters, parties, ended, applied, start, hashChecked, error? }`. The copy is the world with
- * `game: { of, applied }` in its world info and the version raised to 0.17; `parties` are the ones still going, `ended` the ids of the
+ * `game: { of, applied }` in its world info and the version raised to 0.18; `parties` are the ones still going, `ended` the ids of the
  * ones that joined another. It stops at the first action that does not apply, never skips it: `error` is a PlayError with `index`
  * (from 0, in `play.log`) and `reason`, and the game is as it stood before. When the play is not for this world, or not one this
  * version reads, `world` is null and `error` says why (`index` is null).
  * Nothing that comes in is changed.
  */
 export function replay(world, play, options = {}) {
-  const none = (error) => ({ world: null, characters: [], parties: [], ended: [], applied: 0, start: null, hashChecked: false, error });
+  const none = (error) => ({ world: null, characters: [], parties: [], ended: [], left: [], applied: 0, start: null, hashChecked: false, error });
   if (!isObj(play) || play.format !== "openworld-play" || !Array.isArray(play.log) || !isObj(play.world)) return none(new PlayError("format", "not a play file: `format`, `world` and `log` are needed", { index: null }));
   const major = /^(\d+)\.(\d+)$/.exec(String(play.play ?? ""));
   if (!major || major[1] !== PLAY_VERSION.split(".")[0]) return none(new PlayError("format", `play ${JSON.stringify(play.play)} is not a version this reads (${PLAY_VERSION})`, { index: null }));
@@ -482,7 +501,7 @@ export function replay(world, play, options = {}) {
   if (play.start !== undefined && minutesOf(play.start) === null) return none(new PlayError("format", "`start` is not a time of day HH:MM", { index: null }));
   let game = {
     world: { ...world, objects: pinDefaults(world), version: later(world.version, FORMAT_VERSION), world: { ...info, game: { of: { title: play.world.title, version: play.world.version, sha256: play.world.sha256 }, applied: 0 } } },
-    characters: [], parties: [], ended: [], applied: 0, start: play.start ?? null, hashChecked,
+    characters: [], parties: [], ended: [], left: [], applied: 0, start: play.start ?? null, hashChecked,
   };
   for (const [i, c] of (Array.isArray(play.characters) ? play.characters : []).entries()) {
     const r = apply(game, { do: "add-character", character: c?.id, name: c?.name, ...(c?.characteristics !== undefined ? { characteristics: c.characteristics } : {}) }, options);

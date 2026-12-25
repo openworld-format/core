@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.0 — unreleased
+
+For OWF 0.18 and PLAY 0.2.0.
+
+- `FORMAT_VERSION` is "0.18" and `PLAY_VERSION` "0.2"; a copy's version is raised to 0.18. A play of 0.1 is still read.
+- `defeated(o)`, exported from `openworld-core` and `openworld-core/play`: a mob or npc is defeated when `alive` is `false`, `conscious` is `false` or `captured` is `true` (SPEC §10.1; derived, never written). `view` uses it where it used `alive: false`: what a defeated mob carries is reachable once the party has found it or when it is not hidden, and never while the creature is only living and awake.
+- `view`: a defeated creature stays where it is, with its state: `alive: false`, `conscious: false`, `captured: true`, and its `attitude`. The old `playerView` is unchanged; `conscious` is decided "never" for it.
+- `add-character` takes `party`: the character joins that party at once (error code `party` when it is not formed or has ended).
+- `remove-character`: the character leaves its party and the game; when it was the party's last, the party ends, as in a `join`. The game has a new list `left` (ids of characters that left); such an id can no longer be named or reused, nor can that of a party that ended (`ended`).
+- `knock-out` and `wake` set `conscious`, with the preconditions of `kill` and `revive`. 34 actions in all (`ACTION_NAMES`).
+
 ## 0.13.0 — 2026-12-25
 
 For OWF 0.17 and PLAY 0.1.0.

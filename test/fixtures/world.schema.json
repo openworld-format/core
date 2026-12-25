@@ -332,7 +332,8 @@
         "behavior": { "$ref": "#/$defs/markdown" },
         "alive": { "type": "boolean", "default": true, "description": "Since 0.17. False for a defeated group, which stays where it fell. See SPEC.md §10.1." },
         "attitude": { "$ref": "#/$defs/attitude" },
-        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." }
+        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." },
+        "conscious": { "type": "boolean", "default": true, "description": "Since 0.18. False for a creature knocked out and left behind. Defeated: not alive, not conscious or captured (SPEC.md §10.1)." }
       }
     },
 
@@ -413,7 +414,8 @@
         "personality": { "$ref": "#/$defs/markdown" },
         "attitude": { "$ref": "#/$defs/attitude", "default": "neutral" },
         "alive": { "type": "boolean", "default": true, "description": "Since 0.17." },
-        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." }
+        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." },
+        "conscious": { "type": "boolean", "default": true, "description": "Since 0.18. False for a creature knocked out and left behind. Defeated: not alive, not conscious or captured (SPEC.md §10.1)." }
       }
     },
 

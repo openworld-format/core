@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { readWorld, atLarge, dayOf } from "../src/index.js";
-import { replay, apply, journey, view, lightOf, isNight, timeOfDay, convertOldState, worldHash, PlayError, ACTION_NAMES } from "../src/play.js";
+import { readWorld, atLarge, dayOf, defeated } from "../src/index.js";
+import { replay, apply, journey, view, lightOf, isNight, timeOfDay, convertOldState, worldHash, PlayError, ACTION_NAMES, defeated as defeatedFromPlay } from "../src/play.js";
 import { world, playOf, room, CHARACTERS, hall, START, gameOf, objectOf, trip, TRAVEL, clone, deepFreeze, ZERO } from "./play-world.js";
 
 const fixture = (n) => gunzipSync(readFileSync(new URL(`./fixtures/${n}.owf.gz`, import.meta.url)));
@@ -34,8 +34,8 @@ test("replay of the brackenford play: the copy, the party, determinism", () => {
   const g = replay(w, p, { sha256: worldHash(BF_BYTES) });
   assert.equal(g.error, undefined);
   assert.equal(g.hashChecked, true);
-  assert.equal(g.applied, 12);
-  assert.deepEqual(g.world.world.game, { of: BF_PLAY.world, applied: 12 });
+  assert.equal(g.applied, 14);
+  assert.deepEqual(g.world.world.game, { of: BF_PLAY.world, applied: 14 });
   const [co] = g.parties;
   assert.deepEqual([co.id, co.place, co.clock, co.visited, co.found], ["company", "bf-cave-dig", 45, ["bf-cave-mouth", "bf-cave-pool", "bf-cave-dig"], ["bf-pool-trap"]]);
   const o = (id) => objectOf(g, id);
@@ -44,6 +44,8 @@ test("replay of the brackenford play: the copy, the party, determinism", () => {
   assert.deepEqual([o("bf-dig-goblins").alive, o("bf-dig-goblins").creatures[0].count, o("bf-dig-goblins").attitude], [false, 2, "hostile"]);
   assert.deepEqual([o("bf-dig-goblins-2").creatures[0].count, o("bf-dig-goblins-2").parent, o("bf-dig-goblins-2").attitude], [1, "bf-cave-grotto", "hostile"]);
   assert.equal(o("bf-ansel").parent, "bf-cave-dig");
+  assert.deepEqual(co.characters, ["tamsin", "corwin", "ned"], "a character joined the party");
+  assert.equal(o("bf-pool-ooze").conscious, false);
   // the world as prepared is untouched, and replaying again gives the same game, byte for byte
   assert.equal(w.objects.find((x) => x.id === "bf-pool-trap").armed, undefined);
   assert.equal(JSON.stringify(replay(clone(BF), clone(BF_PLAY))), JSON.stringify({ ...g, hashChecked: false }));
@@ -57,7 +59,7 @@ test("a play for another world, a wrong hash, or an unknown version is not repla
   assert.equal(replay(w, { ...p, play: "1.0" }).error.code, "format");
   assert.equal(replay(w, { ...p, play: "0.2" }).error, undefined, "a higher minor is read");
   assert.equal(replay(w, p, { sha256: ZERO }).world, null);
-  assert.equal(replay(w, { ...p, log: [...p.log, { do: "dance", party: "company" }] }).error.index, 12, "an action of a later version stops the replay");
+  assert.equal(replay(w, { ...p, log: [...p.log, { do: "dance", party: "company" }] }).error.index, 14, "an action of a later version stops the replay");
 });
 
 test("an error at action N leaves the state of N-1, and nothing after it is applied", () => {
@@ -71,15 +73,15 @@ test("an error at action N leaves the state of N-1, and nothing after it is appl
   assert.equal(g.applied, 5);
   const { error, ...rest } = g;
   assert.deepEqual(rest, before);
-  assert.equal(log.length, 13);
+  assert.equal(log.length, 15);
 });
 
-test("all 31 actions of the schema are known", () => {
+test("all 34 actions of the schema are known", () => {
   const schema = JSON.parse(readFileSync(new URL("./fixtures/play.schema.json", import.meta.url)));
   const named = new Set();
   const walk = (d) => { if (d.properties?.do?.const) named.add(d.properties.do.const); for (const x of d.properties?.do?.enum || []) named.add(x); };
   for (const [k, d] of Object.entries(schema.$defs)) if (d.properties?.do) walk(d);
-  assert.equal(named.size, 31);
+  assert.equal(named.size, 34);
   assert.deepEqual([...named].sort(), [...ACTION_NAMES].sort());
 });
 
@@ -497,7 +499,7 @@ test("a world before 0.4 keeps its doors open and its places bounded in the copy
   w.objects.find((o) => o.id === "door").nature = "door";
   w.objects.find((o) => o.id === "m").bounded = false;
   const g = gameOf(START, w);
-  assert.equal(g.world.version, "0.17");
+  assert.equal(g.world.version, "0.18");
   assert.equal(objectOf(g, "door").closure, "open");
   assert.equal(objectOf(g, "locked-door").closure, "locked");
   assert.equal(objectOf(g, "m").bounded, true);
@@ -549,4 +551,81 @@ test("review: a taken hidden loot does not reveal itself to another party; away 
   assert.equal(view(k, "company").world.objects.some((x) => x.id === "note"), false);
   k = ok(k, P({ do: "see", target: "note" })).game;
   assert.equal(view(k, "company").world.objects.some((x) => x.id === "note"), true);
+});
+
+test("party changes: add-character with a party, remove-character, knock-out, wake, defeated", () => {
+  let g = gameOf();
+  // add-character with party
+  g = ok(g, P({ do: "find", target: "pit" })).game;
+  g = ok(g, { do: "add-character", party: "company", character: "dara", name: "Dara" }).game;
+  g = ok(g, { do: "add-character", party: "scouts", character: "eli", name: "Eli" }).game;
+  assert.deepEqual(g.parties.map((p) => p.characters), [["aria", "bram", "dara"], ["cole", "eli"]]);
+  assert.deepEqual(g.parties[0].found, ["pit"], "it has what the party knows");
+  bad(g, { do: "add-character", party: "nobody", character: "fay", name: "Fay" }, "party");
+  bad(g, { do: "add-character", party: "company", character: "dara", name: "Dara" }, "exists");
+  bad(g, { do: "set-characteristics", party: "company", character: "dara", set: {} }, "field");
+  bad(g, { do: "add-character", party: 5, character: "fay", name: "Fay" }, "field");
+  // remove-character
+  bad(g, { do: "remove-character", party: "company", character: "dara" }, "field");
+  bad(g, { do: "remove-character", character: "nobody" }, "unknown-id");
+  g = ok(g, { do: "remove-character", character: "dara" }).game;
+  assert.deepEqual([g.parties[0].characters, g.left, g.characters.some((c) => c.id === "dara")], [["aria", "bram"], ["dara"], false]);
+  bad(g, { do: "remove-character", character: "dara" }, "unknown-id");
+  bad(g, { do: "add-character", character: "dara", name: "Dara" }, "exists");
+  bad(g, { do: "add-character", party: "company", character: "dara", name: "Dara" }, "exists");
+  bad(g, { do: "set-characteristics", character: "dara", set: { pace: { size: 1, unit: "mi" } } }, "unknown-id");
+  bad(g, { do: "form", party: "late", characters: ["dara"], place: "guard" }, "unknown-id");
+  bad(g, P({ do: "split", new: "half", characters: ["dara"] }), "precondition");
+  bad(g, { do: "form", party: "dara", characters: ["cole"], place: "guard" }, "exists");
+  // the last character: the party ends, its id is never reused
+  g = ok(g, { do: "remove-character", character: "cole" }).game;
+  g = ok(g, { do: "remove-character", character: "eli" }).game;
+  assert.deepEqual([g.parties.map((p) => p.id), g.ended, g.left], [["company"], ["scouts"], ["dara", "cole", "eli"]]);
+  bad(g, { do: "wait", party: "scouts", minutes: 1 }, "party");
+  bad(g, { do: "add-character", party: "scouts", character: "fay", name: "Fay" }, "party");
+  bad(g, { do: "form", party: "scouts", characters: ["aria"], place: "guard" }, "exists");
+  assert.throws(() => view(g, "scouts"), TypeError, "a party that ended has no view");
+  // the order replays the same
+  const w = hall(), log = [...START, { do: "add-character", party: "company", character: "dara", name: "Dara" }, { do: "remove-character", character: "dara" }];
+  assert.equal(JSON.stringify(replay(w, playOf(w, log, { characters: CHARACTERS }))), JSON.stringify(replay(clone(w), playOf(w, log, { characters: CHARACTERS }))));
+  // knock-out and wake: like kill and revive
+  let k = gameOf();
+  k = ok(k, P({ do: "knock-out", target: "ogre" })).game;
+  assert.equal(objectOf(k, "ogre").conscious, false);
+  k = ok(k, P({ do: "knock-out", target: "ogre" })).game;
+  assert.equal(objectOf(ok(k, P({ do: "wake", target: "ogre" })).game, "ogre").conscious, true);
+  assert.equal(objectOf(ok(gameOf(), P({ do: "wake", target: "ogre" })).game, "ogre").conscious, undefined, "already so changes nothing");
+  bad(k, P({ do: "knock-out", target: "rock" }), "wrong-type");
+  bad(k, P({ do: "wake", target: "nowhere" }), "unknown-id");
+  bad(k, P({ do: "knock-out", target: "wolf-t" }), "wrong-type");
+  bad(k, { do: "knock-out", target: "ogre" }, "field");
+});
+
+test("defeated: dead, unconscious or captured; its loot is reachable, and its state shown", () => {
+  assert.deepEqual([{}, { alive: false }, { conscious: false }, { captured: true }, { alive: true, conscious: true, captured: false }].map(defeated), [false, true, true, true, false]);
+  assert.equal(defeatedFromPlay, defeated);
+  const purse = (g) => view(g, "company").world.objects.find((o) => o.id === "ogre-purse");
+  for (const [action, state] of [["knock-out", { conscious: false }], ["capture", { captured: true }], ["kill", { alive: false }]]) {
+    let g = gameOf();
+    assert.equal(purse(g), undefined, "not before");
+    g = ok(g, P({ do: action, target: "ogre" })).game;
+    assert.ok(purse(g), `after ${action}`);
+    const ogre = view(g, "company").world.objects.find((o) => o.id === "ogre");
+    assert.deepEqual(Object.entries(state).every(([k, v]) => ogre[k] === v), true, "its state is shown");
+    g = ok(g, P({ do: "revive", target: "ogre" })).game;
+    if (action === "kill") assert.equal(purse(g), undefined, "alive again: the purse is out of reach");
+  }
+  // attitude is shown for a defeated creature only
+  let g = ok(gameOf(), P({ do: "set-attitude", target: "ann", attitude: "wary" })).game;
+  assert.equal(view(g, "company").world.objects.find((o) => o.id === "ann").attitude, undefined);
+  g = ok(g, P({ do: "knock-out", target: "ann" })).game;
+  const ann = view(g, "company").world.objects.find((o) => o.id === "ann");
+  assert.deepEqual([ann.conscious, ann.attitude], [false, "wary"]);
+  // a hidden loot of a knocked-out mob stays hidden until found
+  const w = hall();
+  w.objects.find((o) => o.id === "ogre-purse").visibility = "hidden";
+  let h = ok(gameOf(START, w), P({ do: "knock-out", target: "ogre" })).game;
+  assert.equal(view(h, "company").world.objects.some((o) => o.id === "ogre-purse"), false);
+  h = ok(h, P({ do: "find", target: "ogre-purse" })).game;
+  assert.equal(view(h, "company").world.objects.some((o) => o.id === "ogre-purse"), true);
 });

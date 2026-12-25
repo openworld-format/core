@@ -1,7 +1,7 @@
 {
   "format": "openworld-play",
-  "play": "0.1",
-  "world": { "title": "Brackenford", "version": "0.17", "sha256": "2f0d1fe833897a327ce35881d7fe0885ea2bfdce81118dfc930df8d3c6a26aa0" },
+  "play": "0.2",
+  "world": { "title": "Brackenford", "version": "0.18", "sha256": "af96c83e542a80c957a23d11b124d73acdd8c4b00476d8fca2cc955e04a9228c" },
   "characters": [
     {"id": "tamsin", "name": "Tamsin Reed", "characteristics": {"pace": {"size": 24, "unit": "mi"}, "darkvision": {"size": 60, "unit": "ft"}}},
     {"id": "corwin", "name": "Corwin Hale", "characteristics": {"pace": {"size": 18, "unit": "mi"}}}
@@ -17,6 +17,8 @@
     {"do": "kill", "party": "company", "target": "bf-dig-goblins", "note": "the other two"},
     {"do": "take", "party": "company", "loot": "bf-goblin-pay"},
     {"do": "wait", "party": "company", "minutes": 10},
+    {"do": "add-character", "character": "ned", "name": "Ned Pike", "party": "company", "note": "a mule-driver joins the company in the dig"},
+    {"do": "knock-out", "party": "company", "target": "bf-pool-ooze", "note": "left behind at the pool, not dead"},
     {"do": "add", "party": "company", "object": {"id": "bf-ansel", "type": "npc", "name": "Old Ansel", "role": "peddler", "attitude": "friendly", "parent": "bf-cave-dig"}},
     {"do": "place", "party": "company", "object": "bf-dig-goblins-2", "parent": "bf-cave-grotto", "note": "the GM finds the runaway again"}
   ]

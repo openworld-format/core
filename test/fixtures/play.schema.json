@@ -81,6 +81,7 @@
       "description": "One action: a fact, never an attempt. `do` names it. PLAY.md §6.",
       "oneOf": [
         { "$ref": "#/$defs/add-character" },
+        { "$ref": "#/$defs/remove-character" },
         { "$ref": "#/$defs/set-characteristics" },
         { "$ref": "#/$defs/form" },
         { "$ref": "#/$defs/split" },
@@ -113,6 +114,18 @@
         "character": { "$ref": "#/$defs/id" },
         "name": { "type": "string", "minLength": 1 },
         "characteristics": { "$ref": "#/$defs/characteristics" },
+        "party": { "$ref": "#/$defs/id", "description": "Since 0.2. The character joins this party at once." },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "remove-character": {
+      "description": "Since 0.2. The character leaves its party and the game; if it was the party's last, the party ends.",
+      "type": "object",
+      "required": ["do", "character"],
+      "properties": {
+        "do": { "const": "remove-character" },
+        "character": { "$ref": "#/$defs/id" },
         "note": { "$ref": "#/$defs/note" }
       },
       "additionalProperties": false
@@ -284,7 +297,7 @@
       "type": "object",
       "required": ["do", "party", "target"],
       "properties": {
-        "do": { "enum": ["kill", "revive", "capture", "release"] },
+        "do": { "enum": ["kill", "revive", "knock-out", "wake", "capture", "release"] },
         "party": { "$ref": "#/$defs/id" },
         "target": { "$ref": "#/$defs/id" },
         "note": { "$ref": "#/$defs/note" }
@@ -304,7 +317,7 @@
       "additionalProperties": false
     },
     "split-group": {
-      "description": "Some of the creatures of a mob (or items of a loot) part ways and become the new object `new`. Without `away` it has the same parent; with it, none.",
+      "description": "Some of the creatures of a mob (or items of a loot) part ways and become the new object `new`. Without `away` it has the same parent; with it, none, which only a mob may have (`away` is refused on a loot).",
       "type": "object",
       "required": ["do", "party", "group", "new", "entries"],
       "properties": {
@@ -372,7 +385,7 @@
     },
 
     "find": {
-      "description": "`target` is a hidden object, a trap with detect, or, with `side`, a passage whose side is hidden.",
+      "description": "`target` is a hidden object, a trap with detect, or a passage that is itself hidden (found without `side`); with `side`, a passage whose side is hidden.",
       "type": "object",
       "required": ["do", "party", "target"],
       "properties": {

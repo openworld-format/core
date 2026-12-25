@@ -5,7 +5,7 @@
 // `discovery`, `presence`, checks, stat blocks, templates) stays out by construction. No DOM, no clock.
 // Pure: the inputs are not changed, and the same input gives the same output, byte for byte.
 import "./shape.js";
-import { readWorld, older, MOVES } from "./world.js";
+import { readWorld, older, MOVES, defeated as isDefeated } from "./world.js";
 
 const DMShape = globalThis.DMShape;
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -16,6 +16,7 @@ const SITES = new Set(["village", "town", "city", "castle", "tower", "temple", "
 const ACCESS = new Set(["open", "passages"]);
 const DIRECTIONS = new Set(["n", "ne", "e", "se", "s", "sw", "w", "nw", "up", "down", "in", "out"]);
 const SOURCES = new Set(["candle", "torch", "lamp", "lantern", "brazier", "fireplace", "campfire"]);
+const ATTITUDES = ["hostile", "wary", "neutral", "friendly", "allied"];
 const COINS = ["pp", "gp", "ep", "sp", "cp"];
 /** the contained types that can ever go out; every other type (event, encounter-table, unknown ones) never does */
 /** the natures SPEC §9.4 lists; any other value is free text, and stays out */
@@ -157,7 +158,7 @@ function build(doc, state, options, idsOnly, P = null) {
   // the party of a game's copy (PLAY.md §9) or the flags of Appendix A: what has been found, taken, given and what has happened
   const found = P ? (id) => P.found.has(id) : (id) => flag(`${id}:found`), done = (id) => flag(`${id}:done`);
   const lootTaken = (o) => (P ? o.taken === true : done(o.id));
-  const defeated = (o) => (P ? o.alive === false : done(o.id));
+  const defeated = (o) => (P ? isDefeated(o) : done(o.id));
   const happened = (o) => (P ? o.happened === true : done(o.id));
   const given = (o) => (P ? P.given.has(o.id) : done(o.id));
 
@@ -586,13 +587,16 @@ function build(doc, state, options, idsOnly, P = null) {
     return Object.keys(out).length ? out : undefined;
   };
   const knownTarget = (id) => typeof id === "string" && (K.has(id) || sentPassage.has(id) || sentThing.has(id));
+  /** a creature's state, in a game's copy: what is not the default, and for a defeated one (SPEC §10.1) its attitude too */
+  const stateOut = (o) => (P ? [["alive", o.alive === false ? false : undefined], ["conscious", o.conscious === false ? false : undefined], ["captured", o.captured === true ? true : undefined],
+    ["attitude", isDefeated(o) && ATTITUDES.includes(o.attitude) ? o.attitude : undefined]] : []);
   const thingOut = (o) => {
     const parent = holder(o);
     const base = [["id", rn(o.id)], ["type", o.type], ["name", text(o.name)], ["parent", rn(parent)]];
     const desc = ["description", description(o.description)];
     switch (o.type) {
-      case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)], ["alive", P && o.alive === false ? false : undefined]]);
-      case "npc": return pack([...base, desc, ["alive", P && o.alive === false ? false : undefined]]);
+      case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)], ...stateOut(o)]);
+      case "npc": return pack([...base, desc, ...stateOut(o)]);
       case "loot": return pack([...base, desc, ["container", text(o.container)],
         ["items", lootTaken(o) ? itemsOut(o.items) : undefined], ["coins", lootTaken(o) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)], ["taken", P && o.taken === true ? true : undefined]]);
       case "document": return pack([...base, desc, ["form", text(o.form)], ["text", given(o) ? body(o.text) : undefined]]);
