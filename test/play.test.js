@@ -319,6 +319,7 @@ test("journey and go with travel: the example of PLAY.md §8.2", () => {
   assert.deepEqual([j1.hours, j1.minutes, j1.leftover, j1.rolls], [2, 120, 0.5, []]);
   const g1 = ok(g0, { do: "go", party: "p", to: "road", travel: TRAVEL }).game;
   assert.deepEqual([g1.parties[0].clock, g1.parties[0].leftover], [120, 0.5]);
+  assert.deepEqual(g1.parties[0].visited, ["ash", "road"]);
   // road to the end: a road cell (+0.5: one roll), the forest cell (4 hours: two rolls), the grass
   const j2 = journey(g1, { party: "p", to: "end", travel: TRAVEL });
   assert.deepEqual(j2.rolls.map((r) => [r.table, r.chance, r.die]), [["t-road", { on: 1, of: 6 }, 6], ["t-forest", null, 6], ["t-forest", null, 6]]);
@@ -329,6 +330,7 @@ test("journey and go with travel: the example of PLAY.md §8.2", () => {
   const r = ok(g1, go(rolls));
   assert.deepEqual([r.game.parties[0].clock, r.game.parties[0].place, r.follows.clock], [120 + 480, "end", 600]);
   assert.deepEqual(r.follows.encounters.map((e) => [e.table, e.index, e.text, e.mob]), [["t-road", 0, "a cart", undefined], ["t-forest", 0, "wolves", "wolf-t"], ["t-forest", 1, "birdsong", undefined]]);
+  assert.deepEqual(r.game.parties[0].visited, ["ash", "road", "forest", "end"], "the places the route passes through, in order");
   // the host then writes the encounter that came
   const e = ok(r.game, { do: "encounter", party: "p", table: "t-forest", entry: 0, add: "wolves-1" }).game;
   assert.equal(objectOf(e, "wolves-1").parent, "end");

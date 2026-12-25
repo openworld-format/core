@@ -4,6 +4,7 @@
 // the same game, bit for bit.
 import { minutesOf, older, FORMAT_VERSION } from "./world.js";
 import { rollTable, parseChance } from "./travel.js";
+import { placesPassed } from "./players.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
 /** the version of PLAY.md this reads and writes */
@@ -157,13 +158,14 @@ const ACTIONS = {
     placeOf(d, a.to, "`to`");
     if (a.minutes !== undefined && a.travel !== undefined) fail("field", "`minutes` and `travel` are both given");
     if (a.rolls !== undefined && a.travel === undefined) fail("field", "`rolls` is given without `travel`");
-    let minutes = a.minutes ?? 0, leftover = p.leftover, encounters = [];
+    let minutes = a.minutes ?? 0, leftover = p.leftover, encounters = [], passed = [];
     if (a.travel !== undefined) {
       const j = plan(d.game, p.id, a.to, a.travel);
       ({ minutes, leftover } = j);
+      passed = placesPassed(j.route); // every place the route goes through, in order, joins `visited` (PLAY.md §6.2)
       encounters = settle(j.rolls, a.rolls || []);
     }
-    d.setParty(p.id, { place: a.to, visited: p.visited.includes(a.to) ? p.visited : [...p.visited, a.to], clock: p.clock + minutes, leftover });
+    d.setParty(p.id, { place: a.to, visited: [...p.visited, ...[...passed, a.to].filter((id, i, all) => !p.visited.includes(id) && all.indexOf(id) === i)], clock: p.clock + minutes, leftover });
     return { encounters };
   } },
   wait: { party: "party", req: { minutes: "above0" }, run(d, a, p) { d.setParty(p.id, { clock: p.clock + a.minutes }); } },
