@@ -1,4 +1,4 @@
-// Small worlds for the play tests (not a test file). Version 0.17, the answers worked out by hand.
+// Small worlds for the play tests (not a test file). Version 0.18, the answers worked out by hand.
 import { replay } from "../src/play.js";
 
 export const ZERO = "0".repeat(64);
@@ -6,13 +6,13 @@ export const clone = (v) => structuredClone(v);
 export const deepFreeze = (v) => { if (v && typeof v === "object" && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.values(v)) deepFreeze(k); } return v; };
 
 /** a world of `objects` under a root `m` (bounded, so rooms with shapes stand side by side) */
-export const world = (objects, { grid = { size: 5, unit: "ft" }, version = "0.17", info = {} } = {}) => ({
+export const world = (objects, { grid = { size: 5, unit: "ft" }, version = "0.18", info = {} } = {}) => ({
   format: "openworld", version, world: { title: "Test", ...(grid ? { grid } : {}), ...info },
   objects: [{ id: "m", type: "location", bounded: false }, ...objects],
 });
 /** a play file for a world, with the characters and the log */
 export const playOf = (w, log, extra = {}) => ({
-  format: "openworld-play", play: "0.1", world: { title: w.world.title, version: w.version, sha256: ZERO }, ...extra, log,
+  format: "openworld-play", play: "0.2", world: { title: w.world.title, version: w.version, sha256: ZERO }, ...extra, log,
 });
 export const room = (id, x, y, shape, extra = {}) => ({ id, type: "location", parent: "m", origin: { x, y }, shape, ...extra });
 

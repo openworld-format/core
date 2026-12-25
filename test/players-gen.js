@@ -184,8 +184,8 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
     return o;
   };
   const makers = {
-    npc: (o) => Object.assign(o, { catalog: `cat:${mk(o.id, "npc.catalog")}`, role: mk(o.id, "npc.role"), goals: mk(o.id, "npc.goals"), personality: mk(o.id, "npc.personality"), attitude: "hostile", alive: true, captured: false }),
-    mob: (o) => Object.assign(o, { creatures: [{ name: mk(o.id, "mob.creatures.name"), count: mkNum(o.id, "mob.creatures.count"), catalog: `cat:${mk(o.id, "mob.creatures.catalog")}`, ext: ext(o.id, "mob.creatures.ext") }], behavior: mk(o.id, "mob.behavior"), alive: true, attitude: "wary", captured: false }),
+    npc: (o) => Object.assign(o, { catalog: `cat:${mk(o.id, "npc.catalog")}`, role: mk(o.id, "npc.role"), goals: mk(o.id, "npc.goals"), personality: mk(o.id, "npc.personality"), attitude: "hostile", alive: true, captured: false, conscious: true }),
+    mob: (o) => Object.assign(o, { creatures: [{ name: mk(o.id, "mob.creatures.name"), count: mkNum(o.id, "mob.creatures.count"), catalog: `cat:${mk(o.id, "mob.creatures.catalog")}`, ext: ext(o.id, "mob.creatures.ext") }], behavior: mk(o.id, "mob.behavior"), alive: true, attitude: "wary", captured: false, conscious: true }),
     loot: (o) => Object.assign(o, { items: [{ name: mk(o.id, "loot.items.name"), quantity: 2 + (n % 3), catalog: `cat:${mk(o.id, "loot.items.catalog")}`, rarity: "rare", value: mk(o.id, "loot.items.value"), notes: mk(o.id, "loot.items.notes"), ext: ext(o.id, "loot.items.ext") }],
       coins: { gp: mkNum(o.id, "loot.coins.gp"), cp: mkNum(o.id, "loot.coins.cp") }, container: mk(o.id, "loot.container"), taken: false, ...(r.chance(0.4) ? { light: light() } : {}) }),
     document: (o) => Object.assign(o, { form: mk(o.id, "document.form"), text: mk(o.id, "document.text") }),

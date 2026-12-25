@@ -40,8 +40,11 @@ export function older(a, b) {
   return x < u || (x === u && y < v);
 }
 
-/** the newest version of the format this core reads (SPEC 0.17); older ones are read as they always were */
-export const FORMAT_VERSION = "0.17";
+/** the newest version of the format this core reads (SPEC 0.18); older ones are read as they always were */
+export const FORMAT_VERSION = "0.18";
+
+/** whether a mob or an npc is defeated (SPEC §10.1, from 0.18): not alive, not conscious, or captured. Derived, never written. */
+export const defeated = (o) => !!o && (o.alive === false || o.conscious === false || o.captured === true);
 
 const TIME = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
 /** a time of day "HH:MM" as minutes since midnight, or null when it is not one */

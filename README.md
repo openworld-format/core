@@ -105,3 +105,5 @@ const lit = lightOf(game, "company", [{ source: "torch" }]); // lightOnMap for t
 ```
 
 `apply` and `replay` never change what they are given. `view` is built by the same allowlist as `playerView`; a defeated mob stays (with `alive: false`), a mob or npc with no parent and what sits in it do not. `lightOnMap` also takes `state.carried`.
+
+A game also has `left`, the ids of characters that left (`remove-character`). `defeated(o)` tells whether a mob or npc is dead, unconscious or captured.
