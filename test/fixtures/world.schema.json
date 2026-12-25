@@ -323,14 +323,14 @@
     },
 
     "mob": {
-      "description": "A group of creatures. Since version 0.3 it may hold, as its children, the loot, documents and clues it carries, reachable once it is defeated. See SPEC.md §10.1 and §6.3.",
+      "description": "A group of creatures. Since version 0.3 it may hold, as its children, the loot, documents and clues it carries, reachable once the mob is defeated (SPEC.md §10.1). See also §6.3.",
       "allOf": [{ "$ref": "#/$defs/base" }],
       "anyOf": [{ "required": ["creatures"] }, { "required": ["from"] }],
       "properties": {
         "type": { "const": "mob" },
         "creatures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/creature" } },
         "behavior": { "$ref": "#/$defs/markdown" },
-        "alive": { "type": "boolean", "default": true, "description": "Since 0.17. False for a defeated group, which stays where it fell. See SPEC.md §10.1." },
+        "alive": { "type": "boolean", "default": true, "description": "Since 0.17. False for a dead group, which stays where it fell. See SPEC.md §10.1." },
         "attitude": { "$ref": "#/$defs/attitude" },
         "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." },
         "conscious": { "type": "boolean", "default": true, "description": "Since 0.18. False for a creature knocked out and left behind. Defeated: not alive, not conscious or captured (SPEC.md §10.1)." }

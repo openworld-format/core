@@ -629,3 +629,22 @@ test("defeated: dead, unconscious or captured; its loot is reachable, and its st
   h = ok(h, P({ do: "find", target: "ogre-purse" })).game;
   assert.equal(view(h, "company").world.objects.some((o) => o.id === "ogre-purse"), true);
 });
+
+test("a party that ended has no view, given as an id or as an object; a knocked-out npc's clue is not made reachable", () => {
+  let g = gameOf();
+  const ended = g.parties[1];
+  g = ok(g, { do: "remove-character", character: "cole" }).game;
+  assert.throws(() => view(g, "scouts"), TypeError);
+  assert.throws(() => view(g, ended), TypeError);
+  assert.throws(() => lightOf(g, ended), TypeError);
+  assert.doesNotThrow(() => view(g, g.parties[0]));
+  // only a mob's carried things become reachable by defeat
+  const w = hall();
+  w.objects.push({ id: "ann-clue", type: "clue", parent: "ann", content: "Ann knows." });
+  let h = gameOf(START, w);
+  const sees = () => view(h, "company").world.objects.some((o) => o.id === "ann-clue");
+  for (const a of ["knock-out", "capture", "kill"]) h = ok(h, P({ do: a, target: "ann" })).game;
+  assert.equal(sees(), false, "defeated, but an npc is not a mob");
+  h = ok(h, P({ do: "see", target: "ann-clue" })).game;
+  assert.equal(sees(), true);
+});

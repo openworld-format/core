@@ -20,7 +20,7 @@ import { atLarge, dayOf, defeated, FORMAT_VERSION } from "./world.js";
 export { worldHash, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
 
 const asParty = (game, party) => {
-  const p = typeof party === "string" ? partyIn(game, party) : isObj(party) ? partyIn(game, party.id) ?? party : null;
+  const p = typeof party === "string" ? partyIn(game, party) : isObj(party) ? partyIn(game, party.id) : null; // only a party that is going: not one that ended
   if (!p) throw new TypeError(`no such party: ${JSON.stringify(party)}`);
   return p;
 };
