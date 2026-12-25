@@ -2,7 +2,7 @@
 // `apply(game, action)` checks that an action applies and gives the game after it; `replay(world, play)` builds a game's copy
 // from the world as prepared and a play file. Pure: nothing that comes in is changed, and the same log on the same world gives
 // the same game, bit for bit.
-import { minutesOf, FORMAT_VERSION } from "./world.js";
+import { minutesOf, older, FORMAT_VERSION } from "./world.js";
 import { rollTable, parseChance } from "./travel.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
@@ -171,7 +171,7 @@ const ACTIONS = {
   open: passageAction((o) => (["locked", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "open"),
   close: passageAction((o) => (["locked", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "closed"),
   lock: passageAction((o) => (["open", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "locked"),
-  unlock: passageAction(() => null, () => "closed"),
+  unlock: passageAction(() => null, (o) => (["locked", "barred"].includes(closureOf(o)) ? "closed" : closureOf(o))), // a door that is not locked or barred is left as it is
   light: sourceAction(true),
   "put-out": sourceAction(false),
   take: { party: "party", req: { loot: "id" }, run(d, a) { const o = need(d, a.loot, ["loot"], "`loot`"); d.set(a.loot, became(o, "taken", true, o.taken === true)); } },
@@ -416,6 +416,23 @@ export const ACTION_NAMES = Object.freeze(Object.keys(ACTIONS));
 
 // ---------- replay (PLAY.md §3.1, §7) ----------
 /**
+ * The objects of a world, for a copy whose version is raised to 0.17: every attribute whose default differs between the version the world
+ * declares and 0.17 is written, so that nothing changes meaning. Covered: a door's `closure` before 0.4 (the default was `open`, it is `closed`
+ * now), and a `bounded: false` before 0.10 (it was ignored, every place was bounded). The other version-dependent readings in core are of
+ * shapes and derivations (`_` before 0.5, stairs in the floor before 0.6, wall edges before 0.12) or of attributes that cannot be in a world
+ * of that version (`group`, `ground` kinds, `surface`, `light`, `travel`), so they need nothing written. The list is returned as is when none applies.
+ */
+function pinDefaults(world) {
+  const v = world.version, doors = !older(v, "0.4") ? false : true, bounded = older(v, "0.10");
+  if (!doors && !bounded) return world.objects;
+  return world.objects.map((o) => {
+    if (doors && o.type === "passage" && o.closure === undefined && DOORS.has(o.nature)) return { ...o, closure: "open" };
+    if (bounded && o.type === "location" && o.bounded === false) return { ...o, bounded: true };
+    return o;
+  });
+}
+
+/**
  * Replay a play file on the world as prepared: `replay(world, play, { sha256?, validateObject? })`.
  * `world` is the parsed `.owf`, `play` the parsed play file; `options.sha256` the SHA-256 of the bytes of the `.owf` that was read
  * (`worldHash(bytes)`): when given it is compared with the one the play names; when not, the hash is not checked (`hashChecked` is false).
@@ -439,7 +456,7 @@ export function replay(world, play, options = {}) {
   if (hashChecked && options.sha256 !== play.world.sha256) return none(new PlayError("world", "the SHA-256 of the world is not the one the log names", { index: null }));
   if (play.start !== undefined && minutesOf(play.start) === null) return none(new PlayError("format", "`start` is not a time of day HH:MM", { index: null }));
   let game = {
-    world: { ...world, version: later(world.version, FORMAT_VERSION), world: { ...info, game: { of: { title: play.world.title, version: play.world.version, sha256: play.world.sha256 }, applied: 0 } } },
+    world: { ...world, objects: pinDefaults(world), version: later(world.version, FORMAT_VERSION), world: { ...info, game: { of: { title: play.world.title, version: play.world.version, sha256: play.world.sha256 }, applied: 0 } } },
     characters: [], parties: [], ended: [], applied: 0, start: play.start ?? null, hashChecked,
   };
   for (const [i, c] of (Array.isArray(play.characters) ? play.characters : []).entries()) {

@@ -133,6 +133,9 @@ test("doors, light, traps, loot, events: states, and the errors PLAY.md lists", 
   bad(g, P({ do: "close", passage: "door" }), "precondition");
   g = ok(g, P({ do: "unlock", passage: "door" })).game;
   assert.equal(objectOf(g, "door").closure, "closed");
+  assert.equal(ok(gameOf(START), P({ do: "unlock", passage: "door" })).game.world.objects.find((o) => o.id === "door").closure, undefined, "unlock leaves a closed door as it is");
+  const opened = ok(gameOf(START), P({ do: "open", passage: "door" })).game;
+  assert.equal(objectOf(ok(opened, P({ do: "unlock", passage: "door" })).game, "door").closure, "open", "and never closes an open one");
   bad(g, P({ do: "lock", passage: "barred-door" }), "precondition");
   assert.equal(ok(g, P({ do: "unlock", passage: "barred-door" })).game.world.objects.find((o) => o.id === "barred-door").closure, "closed");
   bad(g, P({ do: "open", passage: "guard" }), "wrong-type");
@@ -482,4 +485,18 @@ test("daylight follows each party's own clock", () => {
   const l = (p) => lightOf(g, p).cells.find((c) => c.x === 0).light;
   assert.deepEqual([l("a"), l("b")], ["bright", "dark"]);
   assert.equal(lightOf(g, null).cells.find((c) => c.x === 0).light, null, "without a party it is unstated");
+});
+
+test("a world before 0.4 keeps its doors open and its places bounded in the copy", () => {
+  const w = hall();
+  w.version = "0.3";
+  w.objects.find((o) => o.id === "door").nature = "door";
+  w.objects.find((o) => o.id === "m").bounded = false;
+  const g = gameOf(START, w);
+  assert.equal(g.world.version, "0.17");
+  assert.equal(objectOf(g, "door").closure, "open");
+  assert.equal(objectOf(g, "locked-door").closure, "locked");
+  assert.equal(objectOf(g, "m").bounded, true);
+  assert.equal(w.objects.find((o) => o.id === "door").closure, undefined, "the world as prepared is untouched");
+  assert.equal(readWorld(g.world).exits("guard").find((e) => e.passage.id === "door").passage.closure, "open");
 });
