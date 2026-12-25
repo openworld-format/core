@@ -91,10 +91,10 @@ MIT
 
 ## Play (`openworld-core/play`)
 
-PLAY.md 0.1.0 for OWF 0.17: a game is `{ world, characters, parties, ended, applied, start }`, the game's copy (SPEC §5.3) with the characters and parties that derive from a log.
+PLAY.md 0.3.0 for OWF 0.18: a game is `{ world, characters, parties, ended, applied, start }`, the game's copy (SPEC §5.3) with the characters and parties that derive from a log.
 
 ```js
-import { replay, apply, journey, view, lightOf, convertOldState, worldHash } from "openworld-core/play";
+import { replay, apply, journey, view, lightOf, convertOldState, moveLog, worldHash } from "openworld-core/play";
 
 const game = replay(world, play, { sha256: worldHash(bytes) }); // game.error: { index, code, reason } at the first action that does not apply
 const r = apply(game, { do: "open", party: "company", passage: "door" }); // { game, follows } or { error }
@@ -102,8 +102,15 @@ const plan = journey(game, { party: "company", to: "end", travel: { pace: { size
 // plan.rolls: [{ table, mode, location, step, hour, chance: { on, of } | null, die: sides | null }]; roll them, write `go` with `rolls`
 const seen = view(game, "company", { rename }); // { world, here, visited, night, party }: what that party's players may see
 const lit = lightOf(game, "company", [{ source: "torch" }]); // lightOnMap for that party
+const moved = moveLog(play, newWorld, { bytes: newBytes, allowTitleChange: false }); // { play, dropped } (PLAY §3.1), or { play: null, error }
 ```
 
 `apply` and `replay` never change what they are given. `view` is built by the same allowlist as `playerView`; a defeated mob stays (with `alive: false`), a mob or npc with no parent and what sits in it do not. `lightOnMap` also takes `state.carried`.
 
 A game also has `left`, the ids of characters that left (`remove-character`). `defeated(o)` tells whether a mob or npc is dead, unconscious or captured.
+
+`forget` (PLAY §6.5) takes an id (or `<passage>:<side>`) out of the party's `visited`, `found`, `seen` and `given`, only that id and only for that party, and never changes the game's copy. It does not apply (`precondition`) when the party knows none of it or when `target` is its current place; with `side`, `target` must be a passage. The view of the party follows.
+
+`moveLog(play, world, { sha256 | bytes, allowTitleChange, validateObject })` moves a play to another file of the world (PLAY §3.1, for a host, when the GM asks). It replays the log on the new world without stopping: an action that does not apply is left out, and so are those that depended on it. It gives `{ play, dropped }`: the new play (the header of the new world, its `characters`, `start` and the actions that applied) and `dropped`, `[{ index, action, code, message }]` with `index` from 0 in the old log (`null` for a character of `characters` that cannot be added). A different title is refused unless `allowTitleChange` is true, and so is a file with no hash (`play` is then null and `error` says why). The host shows `dropped` to the GM. The input is never changed.
+
+`convertOldState` converts `<id>:shown: true` of a clue or a location into `see`; any other `shown` key is reported in `left`.

@@ -93,6 +93,14 @@ export function convertOldState(world, state, options = {}) {
       default: left.push({ key: k, reason: `done: nothing of type ${o.type} is done` });
     }
   }
+  // shown: `true` on a clue or a location is seen; every other `shown` is left to the host (PLAY.md §10)
+  for (const [k, p] of parts) {
+    if (!(p.length === 2 && p[1] === "shown")) continue;
+    const o = named(k, p[0], "shown"); if (!o) continue;
+    if (!isTrue(k)) left.push({ key: k, reason: "shown: only `true` is converted (play has no `show` action: a shown thing that is hidden again is for the host to decide)" });
+    else if (o.type === "clue" || o.type === "location") write(k, { do: "see", target: o.id });
+    else left.push({ key: k, reason: `shown: only a clue or a location is seen, and ${o.id} is of type ${o.type} (play has no \`show\` action: the host decides)` });
+  }
   // disarmed, open, lit, sequences
   for (const [k, p] of parts) if (p.length === 2 && p[1] === "disarmed" && isTrue(k) && !disarmedWith.has(p[0]) && named(k, p[0], "disarmed")) write(k, { do: "disarm", trap: p[0] });
   for (const [k, p] of parts) {
@@ -114,7 +122,7 @@ export function convertOldState(world, state, options = {}) {
     if (named(k, p[0], "sequence") && Number.isInteger(entry) && entry >= 0) write(k, { do: "encounter", table: p[0], entry });
   }
   for (const [k, p] of parts) {
-    const known = (p.length === 2 && ["found", "done", "disarmed", "open", "lit"].includes(p[1])) || (p.length === 3 && ((p[2] === "found" && (p[1] === "a" || p[1] === "b")) || p[1] === "seq"));
+    const known = (p.length === 2 && ["found", "done", "disarmed", "open", "lit", "shown"].includes(p[1])) || (p.length === 3 && ((p[2] === "found" && (p[1] === "a" || p[1] === "b")) || p[1] === "seq"));
     if (k === "night") continue;
     if (k === "leftover") left.push({ key: k, reason: "the leftover of a journey is derived from the journeys of the log now; what the old state kept of one is lost" });
     else if (!known || !isId(p[0])) left.push({ key: k, reason: "not a key of the old play state" });

@@ -8,7 +8,7 @@ import { placesPassed } from "./players.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
 /** the version of PLAY.md this reads and writes */
-export const PLAY_VERSION = "0.2";
+export const PLAY_VERSION = "0.3";
 /** the contained types of SPEC §6.1 */
 const CONTAINED = new Set(["mob", "loot", "clue", "npc", "trap", "fixture", "event", "encounter-table", "service", "document"]);
 const IN_LOCATION = ["location", "passage", "npc", "fixture", "loot", "event"];
@@ -257,6 +257,18 @@ const ACTIONS = {
     if (!o) fail("unknown-id", `\`target\` ${JSON.stringify(a.target)} is not in the game`);
     if (o.type !== "clue" && o.type !== "location") fail("wrong-type", `\`target\` ${a.target} is neither a clue nor a location`);
     if (!p.seen.includes(a.target)) d.setParty(p.id, { seen: [...p.seen, a.target] });
+  } },
+  forget: { party: "party", req: { target: "id" }, opt: { side: "side" }, run(d, a, p) {
+    if (a.side !== undefined) {
+      const o = d.res(a.target);
+      if (!o) fail("unknown-id", `\`target\` ${JSON.stringify(a.target)} is not in the game`);
+      if (o.type !== "passage") fail("wrong-type", "`side` is given and `target` is not a passage");
+    }
+    const key = a.side ? `${a.target}:${a.side}` : a.target;
+    if (key === p.place) fail("precondition", `${key} is the party's current place: a party is always in a place it has visited`);
+    const lists = ["visited", "found", "seen", "given"];
+    if (!lists.some((l) => p[l].includes(key))) fail("precondition", `the party knows nothing of ${key}: it is in none of visited, found, seen and given`);
+    d.setParty(p.id, Object.fromEntries(lists.map((l) => [l, p[l].filter((id) => id !== key)])));
   } },
   give: { party: "party", req: { document: "id" }, run(d, a, p) {
     need(d, a.document, ["document"], "`document`");

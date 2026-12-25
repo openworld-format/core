@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { readWorld, atLarge, dayOf, defeated } from "../src/index.js";
-import { replay, apply, journey, view, lightOf, isNight, timeOfDay, convertOldState, worldHash, PlayError, ACTION_NAMES, defeated as defeatedFromPlay } from "../src/play.js";
+import { replay, apply, journey, view, lightOf, isNight, timeOfDay, convertOldState, moveLog, worldHash, PlayError, ACTION_NAMES, PLAY_VERSION, defeated as defeatedFromPlay } from "../src/play.js";
 import { world, playOf, room, CHARACTERS, hall, START, gameOf, objectOf, trip, TRAVEL, clone, deepFreeze, ZERO } from "./play-world.js";
 
 const fixture = (n) => gunzipSync(readFileSync(new URL(`./fixtures/${n}.owf.gz`, import.meta.url)));
@@ -57,7 +57,7 @@ test("a play for another world, a wrong hash, or an unknown version is not repla
   assert.equal(replay({ ...w, version: "0.16" }, p).error.code, "world");
   assert.equal(replay({ ...w, world: { ...w.world, title: "Other" } }, p).error.code, "world");
   assert.equal(replay(w, { ...p, play: "1.0" }).error.code, "format");
-  assert.equal(replay(w, { ...p, play: "0.2" }).error, undefined, "a higher minor is read");
+  assert.equal(replay(w, { ...p, play: "0.4" }).error, undefined, "a higher minor is read");
   assert.equal(replay(w, p, { sha256: ZERO }).world, null);
   assert.equal(replay(w, { ...p, log: [...p.log, { do: "dance", party: "company" }] }).error.index, 14, "an action of a later version stops the replay");
 });
@@ -76,12 +76,12 @@ test("an error at action N leaves the state of N-1, and nothing after it is appl
   assert.equal(log.length, 15);
 });
 
-test("all 34 actions of the schema are known", () => {
+test("all 35 actions of the schema are known", () => {
   const schema = JSON.parse(readFileSync(new URL("./fixtures/play.schema.json", import.meta.url)));
   const named = new Set();
   const walk = (d) => { if (d.properties?.do?.const) named.add(d.properties.do.const); for (const x of d.properties?.do?.enum || []) named.add(x); };
   for (const [k, d] of Object.entries(schema.$defs)) if (d.properties?.do) walk(d);
-  assert.equal(named.size, 34);
+  assert.equal(named.size, 35);
   assert.deepEqual([...named].sort(), [...ACTION_NAMES].sort());
 });
 
@@ -647,4 +647,140 @@ test("a party that ended has no view, given as an id or as an object; a knocked-
   assert.equal(sees(), false, "defeated, but an npc is not a mob");
   h = ok(h, P({ do: "see", target: "ann-clue" })).game;
   assert.equal(sees(), true);
+});
+
+test("forget: a party takes back what it knows, only that id, only for itself", () => {
+  let g = gameOf([...START, P({ do: "find", target: "hidden-chest" }), P({ do: "find", target: "secret", side: "b" }), P({ do: "find", target: "secret", side: "a" }),
+    P({ do: "see", target: "note" }), P({ do: "go", to: "beyond", minutes: 5 }), P({ do: "give", document: "letter" }), P({ do: "take", loot: "hidden-chest" }),
+    { do: "find", party: "scouts", target: "hidden-chest" }]);
+  assert.deepEqual(g.parties[0].visited, ["guard", "beyond"]);
+  // each list
+  const f = (a) => ok(g, P({ do: "forget", ...a })).game.parties[0];
+  assert.deepEqual(f({ target: "guard" }).visited, ["beyond"]);
+  assert.deepEqual(f({ target: "note" }).seen, ["letter-clue"]);
+  assert.deepEqual(f({ target: "letter" }).given, []);
+  assert.deepEqual(f({ target: "hidden-chest" }).found, ["secret:b", "secret:a"]);
+  // a side takes only that side
+  assert.deepEqual(f({ target: "secret", side: "b" }).found, ["hidden-chest", "secret:a"]);
+  // only that id: a forgotten document keeps its clue, a forgotten place keeps what was found there
+  assert.deepEqual(f({ target: "letter" }).seen, ["note", "letter-clue"]);
+  assert.deepEqual(f({ target: "guard" }).found, ["hidden-chest", "secret:b", "secret:a"]);
+  // never the game's copy, nor another party
+  const r = ok(g, P({ do: "forget", target: "hidden-chest" }));
+  assert.equal(objectOf(r.game, "hidden-chest").taken, true, "a loot taken stays taken");
+  assert.deepEqual(r.game.world.objects, g.world.objects);
+  assert.deepEqual(r.game.parties[1].found, ["hidden-chest"]);
+  assert.equal(r.game.applied, g.applied + 1);
+  // does not apply
+  bad(g, P({ do: "forget", target: "beyond" }), "precondition");
+  bad(g, P({ do: "forget", target: "rock" }), "precondition");
+  bad(g, P({ do: "forget", target: "secret" }), "precondition");
+  bad(g, P({ do: "forget", target: "secret", side: "b", note: 1 }), "field");
+  bad(g, P({ do: "forget", target: "note", side: "a" }), "wrong-type");
+  bad(g, P({ do: "forget", target: "nowhere", side: "a" }), "unknown-id");
+  bad(g, P({ do: "forget", target: "hidden-chest", side: "a" }), "wrong-type");
+  bad(g, P({ do: "forget", side: "a" }), "field");
+  bad(g, P({ do: "forget", target: "secret", side: "c" }), "field");
+  bad(g, { do: "forget", target: "note" }, "field");
+  // the current place, after a journey: only the other place can go
+  g = ok(g, P({ do: "forget", target: "guard" })).game;
+  bad(g, P({ do: "forget", target: "beyond" }), "precondition");
+  bad(g, P({ do: "forget", target: "guard" }), "precondition");
+  assert.ok(ACTION_NAMES.includes("forget"));
+});
+
+test("forget: the player view no longer shows a forgotten place or clue", () => {
+  let g = gameOf([...START, P({ do: "go", to: "beyond", minutes: 5 }), P({ do: "see", target: "note" }), P({ do: "find", target: "hidden-chest" })]);
+  const ids = () => view(g, "company").world.objects.map((o) => o.id);
+  assert.ok(ids().includes("note") && ids().includes("guard") && ids().includes("hidden-chest"));
+  g = ok(g, P({ do: "forget", target: "note" })).game;
+  g = ok(g, P({ do: "forget", target: "hidden-chest" })).game;
+  g = ok(g, P({ do: "forget", target: "guard" })).game;
+  const v = view(g, "company");
+  assert.ok(!ids().includes("note") && !ids().includes("hidden-chest"), "a forgotten clue and a forgotten find do not show");
+  assert.deepEqual(v.visited, ["beyond"]);
+  assert.equal(v.world.objects.find((o) => o.id === "guard")?.shape, undefined, "a place not visited is a stand-in");
+  assert.equal(objectOf(g, "hidden-chest").taken, undefined);
+  assert.deepEqual(view(g, "scouts").visited, ["beyond"], "the other party's view is its own");
+});
+
+test("a play of 0.1, 0.2 and 0.3 is read", () => {
+  const w = clone(BF);
+  for (const v of ["0.1", "0.2", "0.3"]) assert.equal(replay(w, { ...clone(BF_PLAY), play: v }).error, undefined, v);
+});
+
+test("convertOldState: `shown` of a clue or a location is seen, every other one is left", () => {
+  const w = hall();
+  const state = { visited: ["guard"], flags: { "note:shown": true, "beyond:shown": true, "letter-clue:shown": false, "rock:shown": true, "ann:shown": false, "nowhere:shown": true } };
+  const { play, left, game } = convertOldState(w, state, { sha256: ZERO, here: "guard" });
+  assert.deepEqual(play.log.filter((a) => a.do === "see").map((a) => a.target).sort(), ["beyond", "note"]);
+  assert.deepEqual(game.parties[0].seen.slice().sort(), ["beyond", "note"]);
+  const by = Object.fromEntries(left.map((l) => [l.key, l.reason]));
+  assert.deepEqual(Object.keys(by).sort(), ["ann:shown", "letter-clue:shown", "nowhere:shown", "rock:shown"]);
+  assert.match(by["rock:shown"], /only a clue or a location.*type fixture/);
+  assert.match(by["letter-clue:shown"], /only `true` is converted/);
+  assert.match(by["ann:shown"], /only `true` is converted/);
+  assert.match(by["nowhere:shown"], /not in the world/);
+  assert.equal(replay(w, play).error, undefined);
+});
+
+test("moveLog: a log moved to an edited copy of Brackenford leaves out what no longer applies", () => {
+  const edited = clone(BF);
+  edited.objects = edited.objects.filter((o) => o.id !== "bf-dig-goblins");
+  edited.world.title = BF.world.title;
+  const bytes = JSON.stringify(edited);
+  const play = deepFreeze(clone(BF_PLAY)), w = deepFreeze(edited);
+  const r = moveLog(play, w, { bytes });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(r.dropped.map((d) => d.index), [5, 6, 7, 13], "the goblins' actions, and the placing of the one that split from them");
+  assert.deepEqual(r.dropped.map((d) => d.code), ["unknown-id", "unknown-id", "unknown-id", "unknown-id"]);
+  assert.deepEqual(r.dropped.map((d) => d.action.do), ["set-attitude", "split-group", "kill", "place"]);
+  assert.ok(r.dropped.every((d) => typeof d.message === "string" && d.message !== ""));
+  assert.deepEqual(r.play.world, { title: BF.world.title, version: edited.version, sha256: worldHash(bytes) });
+  assert.equal(r.play.play, PLAY_VERSION);
+  assert.deepEqual(r.play.characters, BF_PLAY.characters);
+  assert.equal(r.play.log.length, BF_PLAY.log.length - 4);
+  assert.deepEqual(r.play.log, BF_PLAY.log.filter((_, i) => ![5, 6, 7, 13].includes(i)));
+  const g = replay(edited, r.play, { sha256: worldHash(bytes) });
+  assert.equal(g.error, undefined, "the moved play replays");
+  assert.equal(g.applied, r.play.log.length);
+  assert.notEqual(r.play, play);
+  assert.deepEqual(play, BF_PLAY, "the input is never changed");
+});
+
+test("moveLog: the title is refused unless the GM asks, a hash is needed, start and characters are carried", () => {
+  const renamed = clone(BF);
+  renamed.world.title = "Brackenford, revised";
+  const sha256 = worldHash(JSON.stringify(renamed));
+  const refused = moveLog(BF_PLAY, renamed, { sha256 });
+  assert.equal(refused.play, null);
+  assert.equal(refused.error.code, "world");
+  assert.deepEqual(refused.dropped, []);
+  const allowed = moveLog(BF_PLAY, renamed, { sha256, allowTitleChange: true });
+  assert.equal(allowed.error, undefined);
+  assert.deepEqual(allowed.dropped, []);
+  assert.equal(allowed.play.world.title, "Brackenford, revised");
+  assert.deepEqual(allowed.play.log, BF_PLAY.log);
+  assert.equal(moveLog(BF_PLAY, renamed, { allowTitleChange: true }).error.code, "world", "the new header names a hash");
+  assert.equal(moveLog({ ...BF_PLAY, play: "1.0" }, BF, { sha256 }).error.code, "format");
+  assert.equal(moveLog({ ...BF_PLAY, start: "late" }, BF, { sha256 }).error.code, "format");
+  assert.equal(moveLog({}, BF, { sha256 }).error.code, "format");
+  // `start` and `characters` come along; a character that cannot be added is reported, with no index
+  const w = hall(), p = playOf(w, [...START, { do: "wait", party: "company", minutes: 10 }], { start: "20:00", characters: [...CHARACTERS, { id: "aria", name: "clash" }, { id: "dup", name: "Dup" }, { id: "dup", name: "Dup" }] });
+  const m = moveLog(p, w, { sha256: ZERO });
+  assert.equal(m.play.start, "20:00");
+  assert.deepEqual(m.play.characters.map((c) => c.id), ["aria", "bram", "cole", "dup"]);
+  assert.deepEqual(m.dropped.map((d) => [d.index, d.action.id, d.code]), [[null, "aria", "exists"], [null, "dup", "exists"]]);
+  assert.deepEqual(m.play.log, p.log);
+  const { characters: _gone, ...noChars } = p;
+  const none = moveLog(noChars, w, { sha256: ZERO });
+  assert.equal("characters" in none.play, false);
+});
+
+test("a character who left comes back under a new id, never the old one", () => {
+  let g = gameOf();
+  g = ok(g, { do: "remove-character", character: "cole" }).game;
+  bad(g, { do: "add-character", character: "cole", name: "Cole" }, "exists");
+  g = ok(g, { do: "add-character", character: "cole-2", name: "Cole", party: "company" }).game;
+  assert.deepEqual(g.parties[0].characters, ["aria", "bram", "cole-2"]);
 });

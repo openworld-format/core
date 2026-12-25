@@ -9,15 +9,17 @@
 //   lightOf(game, party, carried, options)   how lit a plan is for a party (§8.4)
 //   view(game, party, options)               what the players of a party may see (§9)
 //   convertOldState(world, state, options)   the play state of 0.16 and earlier as a play file (§10)
+//   moveLog(play, world, options)            a log moved to another file of the world, leaving out what no longer applies (§3.1)
 //   worldHash(bytes)                         the SHA-256 of a world's .owf file (§3.1)
 import { readerOf, partyIn, isNight, timeOfDay, timeText, journey, route, routeResult, PlayError, isObj } from "./play-core.js";
 import { apply, replay, PLAY_VERSION, ACTION_NAMES } from "./play-actions.js";
 import { convertOldState } from "./play-convert.js";
+import { moveLog } from "./play-move.js";
 import { viewOf } from "./players.js";
 import { worldHash } from "./sha256.js";
 import { atLarge, dayOf, defeated, FORMAT_VERSION } from "./world.js";
 
-export { worldHash, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
+export { worldHash, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, moveLog, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
 
 const asParty = (game, party) => {
   const p = typeof party === "string" ? partyIn(game, party) : isObj(party) ? partyIn(game, party.id) : null; // only a party that is going: not one that ended
