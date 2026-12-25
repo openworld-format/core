@@ -5,14 +5,14 @@ import { isObj, isId, placeReason } from "./play-core.js";
 import { apply, replay, PLAY_VERSION } from "./play-actions.js";
 
 const DOORS = new Set(["door", "gate", "trapdoor"]);
-const PARTY = "party";
+const PARTY = "party", CHARACTER = "the-party"; // PLAY.md §10 gives both the id `party`, but §3.2 wants characters and parties to share no id
 
 /**
  * Convert an old play state into a play file, once (PLAY.md §10).
  * `convertOldState(world, state, { sha256, bytes, here })`: `world` is the world the state was kept for; `state` is
  * `{ visited: [ids], flags: {}, night }` (`here` may be in `state` or in the options: the place the party is in now); the SHA-256 of the
  * bytes of the world's `.owf` file is `options.sha256`, or computed from `options.bytes`; one of them is required.
- * Gives `{ play, left, game }`: the play file (one character and one party, `party`), what the converter left out and why
+ * Gives `{ play, left, game }`: the play file (one character, `the-party`, and one party, `party`), what the converter left out and why
  * (`[{ key, reason }]`: a key naming an id the world does not have, one of a type the table does not cover, an action that did not apply, what play
  * does not keep), and the game the log replays to. Every action written was applied as it was written: the log replays.
  */
@@ -22,7 +22,7 @@ export function convertOldState(world, state, options = {}) {
   const reader = readWorld(world), day = dayOf(world), st = isObj(state) ? state : {}, flags = isObj(st.flags) ? st.flags : {};
   const night = st.night === true || flags.night === true;
   const play = { format: "openworld-play", play: PLAY_VERSION, world: { title: world.world.title, version: world.version, sha256: sha },
-    ...(night ? { start: day.dusk } : {}), characters: [{ id: PARTY, name: "The party" }], log: [] };
+    ...(night ? { start: day.dusk } : {}), characters: [{ id: CHARACTER, name: "The party" }], log: [] };
   const left = [];
   let game = replay(world, { ...play, log: [] }, {});
   if (game.error) throw new TypeError(`convertOldState: ${game.error.reason}`);
@@ -50,7 +50,7 @@ export function convertOldState(world, state, options = {}) {
     return false;
   });
   let at = placeFor(visited[0] ?? reader.root?.id, null);
-  if (at && write("visited", { do: "form", characters: [PARTY], place: at })) {
+  if (at && write("visited", { do: "form", characters: [CHARACTER], place: at })) {
     for (const id of visited.slice(1)) {
       const to = placeFor(id, at);
       if (to && write(id, { do: "go", to, minutes: 0 })) at = to;

@@ -88,3 +88,20 @@ This package follows OpenWorld Format 0.16. Rules that changed between format ve
 ## License
 
 MIT
+
+## Play (`openworld-core/play`)
+
+PLAY.md 0.1.0 for OWF 0.17: a game is `{ world, characters, parties, ended, applied, start }`, the game's copy (SPEC §5.3) with the characters and parties that derive from a log.
+
+```js
+import { replay, apply, journey, view, lightOf, convertOldState, worldHash } from "openworld-core/play";
+
+const game = replay(world, play, { sha256: worldHash(bytes) }); // game.error: { index, code, reason } at the first action that does not apply
+const r = apply(game, { do: "open", party: "company", passage: "door" }); // { game, follows } or { error }
+const plan = journey(game, { party: "company", to: "end", travel: { pace: { size: 24, unit: "mi" }, day: 8, slow: 2 } });
+// plan.rolls: [{ table, mode, location, step, hour, chance: { on, of } | null, die: sides | null }]; roll them, write `go` with `rolls`
+const seen = view(game, "company", { rename }); // { world, here, visited, night, party }: what that party's players may see
+const lit = lightOf(game, "company", [{ source: "torch" }]); // lightOnMap for that party
+```
+
+`apply` and `replay` never change what they are given. `view` is built by the same allowlist as `playerView`; a defeated mob stays (with `alive: false`), a mob or npc with no parent and what sits in it do not. `lightOnMap` also takes `state.carried`.
