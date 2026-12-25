@@ -239,7 +239,7 @@ test("split-group: Appendix A, the goblins", () => {
   assert.deepEqual(objectOf(r, "goblins").creatures, [{ name: "Goblin", count: 4 }]);
   assert.deepEqual(objectOf(r, "g3").parent, "guard");
   // a loot is split likewise, and what sits in a group stays
-  const l = ok(h, P({ do: "split-group", group: "hoard", new: "hoard-2", entries: [{ name: "Cup", n: 1 }, { name: "Plate", n: 2 }], away: true })).game;
+  const l = ok(h, P({ do: "split-group", group: "hoard", new: "hoard-2", entries: [{ name: "Cup", n: 1 }, { name: "Plate", n: 2 }] })).game;
   assert.deepEqual(objectOf(l, "hoard").items, [{ name: "Cup", quantity: 1 }]);
   assert.deepEqual(objectOf(l, "hoard-2").items, [{ name: "Cup", quantity: 1 }, { name: "Plate", quantity: 2 }]);
   assert.equal(objectOf(l, "hoard-2").coins, undefined, "the coins stay with the group");
@@ -395,7 +395,9 @@ test("old state converted into a log, replayed, gives the same game (SPEC Append
   assert.deepEqual(again.parties[0].given, ["bf-husk-token"]);
   assert.equal(again.parties[0].place, "bf-cave-dig");
   assert.equal(isNight(again, "party"), true);
-  assert.throws(() => convertOldState(BF, state), TypeError);
+  const bare = convertOldState(BF, state, { here: "bf-cave-dig" });
+  assert.equal("sha256" in bare.play.world, false, "no bytes, no hash: the host adds it");
+  assert.deepEqual(bare.play.log, play.log);
 });
 
 test("the player view: nothing PLAY.md §9 forbids, one view per party", () => {
@@ -501,4 +503,49 @@ test("a world before 0.4 keeps its doors open and its places bounded in the copy
   assert.equal(objectOf(g, "m").bounded, true);
   assert.equal(w.objects.find((o) => o.id === "door").closure, undefined, "the world as prepared is untouched");
   assert.equal(readWorld(g.world).exits("guard").find((e) => e.passage.id === "door").passage.closure, "open");
+});
+
+test("review: a taken hidden loot does not reveal itself to another party; away on a loot; hidden passages; openings; add checks; seen clues", () => {
+  let g = gameOf();
+  g = ok(g, { do: "go", party: "scouts", to: "beyond", minutes: 0 }).game;
+  g = ok(g, { do: "take", party: "scouts", loot: "hidden-chest" }).game;
+  const has = (p, id) => view(g, p).world.objects.some((o) => o.id === id);
+  g = ok(g, { do: "find", party: "company", target: "pit" }).game;
+  g = ok(g, P({ do: "go", to: "beyond", minutes: 0 })).game;
+  assert.equal(has("company", "hidden-chest"), false, "taken by scouts, not found by company");
+  assert.equal(JSON.stringify(view(g, "company")).includes("Ruby"), false);
+  g = ok(g, P({ do: "find", target: "hidden-chest" })).game;
+  assert.equal(has("company", "hidden-chest"), true);
+  // loot carried by a defeated mob shows when it is not hidden
+  g = ok(g, P({ do: "kill", target: "ogre" })).game;
+  assert.equal(has("company", "ogre-purse"), true, "what a defeated mob carried shows when it is not hidden");
+  // away on a loot
+  bad(gameOf(), P({ do: "split-group", group: "hoard", new: "h2", entries: [{ name: "Cup", n: 1 }], away: true }), "precondition");
+  // a passage that is itself hidden is found without a side
+  const w = hall();
+  w.objects.find((o) => o.id === "door").visibility = "hidden";
+  let h = gameOf(START, w);
+  assert.equal(view(h, "company").world.objects.some((o) => o.id === "door"), false);
+  h = ok(h, P({ do: "find", target: "door" })).game;
+  assert.equal(h.parties[0].found.includes("door"), true);
+  assert.equal(view(h, "company").world.objects.some((o) => o.id === "door"), true);
+  bad(gameOf(), P({ do: "find", target: "door" }), "wrong-type");
+  // an opening is neither closed nor locked
+  const o = hall();
+  o.objects.find((x) => x.id === "door").nature = "opening";
+  bad(gameOf(START, o), P({ do: "close", passage: "door" }), "precondition");
+  bad(gameOf(START, o), P({ do: "lock", passage: "door" }), "precondition");
+  // add: structure checked without validateObject
+  const base = gameOf();
+  for (const object of [{ id: "m1", type: "mob", parent: "guard" }, { id: "m2", type: "mob", parent: "guard", creatures: [] }, { id: "c1", type: "clue", parent: "guard" },
+    { id: "t1", type: "encounter-table", parent: "guard", entries: [{ text: "x" }] }, { id: "n1", type: "npc", parent: "guard", name: 5 }, { id: "n2", type: "npc", parent: "guard", attitude: "cross" }, { id: "Bad Id", type: "npc" }])
+    bad(base, P({ do: "add", object }), "object");
+  ok(base, P({ do: "add", object: { id: "m3", type: "mob", parent: "guard", creatures: [{ name: "Rat" }] } }));
+  // a hidden clue in `seen` is shown
+  const c = hall();
+  c.objects.find((x) => x.id === "note").visibility = "hidden";
+  let k = gameOf(START, c);
+  assert.equal(view(k, "company").world.objects.some((x) => x.id === "note"), false);
+  k = ok(k, P({ do: "see", target: "note" })).game;
+  assert.equal(view(k, "company").world.objects.some((x) => x.id === "note"), true);
 });

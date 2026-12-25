@@ -11,17 +11,17 @@ const PARTY = "party", CHARACTER = "the-party"; // PLAY.md §10 gives both the i
  * Convert an old play state into a play file, once (PLAY.md §10).
  * `convertOldState(world, state, { sha256, bytes, here })`: `world` is the world the state was kept for; `state` is
  * `{ visited: [ids], flags: {}, night }` (`here` may be in `state` or in the options: the place the party is in now); the SHA-256 of the
- * bytes of the world's `.owf` file is `options.sha256`, or computed from `options.bytes`; one of them is required.
+ * bytes of the world's `.owf` file is `options.sha256`, or computed from `options.bytes`; without either the play has no `world.sha256`
+ * and the host adds it before saving.
  * Gives `{ play, left, game }`: the play file (one character, `the-party`, and one party, `party`), what the converter left out and why
  * (`[{ key, reason }]`: a key naming an id the world does not have, one of a type the table does not cover, an action that did not apply, what play
  * does not keep), and the game the log replays to. Every action written was applied as it was written: the log replays.
  */
 export function convertOldState(world, state, options = {}) {
   const sha = typeof options.sha256 === "string" ? options.sha256 : options.bytes !== undefined ? worldHash(options.bytes) : null;
-  if (!sha) throw new TypeError("convertOldState needs the hash of the world: { sha256 } or { bytes }");
   const reader = readWorld(world), day = dayOf(world), st = isObj(state) ? state : {}, flags = isObj(st.flags) ? st.flags : {};
   const night = st.night === true || flags.night === true;
-  const play = { format: "openworld-play", play: PLAY_VERSION, world: { title: world.world.title, version: world.version, sha256: sha },
+  const play = { format: "openworld-play", play: PLAY_VERSION, world: { title: world.world.title, version: world.version, ...(sha ? { sha256: sha } : {}) }, // without the hash the play is not schema-valid until the host adds it
     ...(night ? { start: day.dusk } : {}), characters: [{ id: CHARACTER, name: "The party" }], log: [] };
   const left = [];
   let game = replay(world, { ...play, log: [] }, {});
@@ -71,7 +71,7 @@ export function convertOldState(world, state, options = {}) {
       const o = named(k, p[0], "found"); if (!o) continue;
       if (o.type === "clue") write(k, { do: "see", target: o.id });
       else if (o.type === "location") left.push({ key: k, reason: "found: a location is visited, not found" });
-      else write(k, { do: "find", target: o.id });
+      else write(k, { do: "find", target: o.id }); // a passage that is itself hidden is found without a side
     } else if (p.length === 3 && p[2] === "found" && (p[1] === "a" || p[1] === "b") && isTrue(k)) {
       if (named(k, p[0], "found")) write(k, { do: "find", target: p[0], side: p[1] });
     }

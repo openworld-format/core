@@ -3,7 +3,7 @@
 // from the world as prepared and a play file. Pure: nothing that comes in is changed, and the same log on the same world gives
 // the same game, bit for bit.
 import { minutesOf, older, FORMAT_VERSION } from "./world.js";
-import { rollTable, parseChance } from "./travel.js";
+import { rollTable, parseChance, facesOf } from "./travel.js";
 import { placesPassed } from "./players.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
@@ -171,8 +171,8 @@ const ACTIONS = {
   wait: { party: "party", req: { minutes: "above0" }, run(d, a, p) { d.setParty(p.id, { clock: p.clock + a.minutes }); } },
 
   open: passageAction((o) => (["locked", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "open"),
-  close: passageAction((o) => (["locked", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "closed"),
-  lock: passageAction((o) => (["open", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "locked"),
+  close: passageAction((o) => (o.nature === "opening" ? "an opening cannot be closed" : ["locked", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "closed"),
+  lock: passageAction((o) => (o.nature === "opening" ? "an opening cannot be locked" : ["open", "barred"].includes(closureOf(o)) ? `the passage is ${closureOf(o)}` : null), () => "locked"),
   unlock: passageAction(() => null, (o) => (["locked", "barred"].includes(closureOf(o)) ? "closed" : closureOf(o))), // a door that is not locked or barred is left as it is
   light: sourceAction(true),
   "put-out": sourceAction(false),
@@ -218,6 +218,7 @@ const ACTIONS = {
       if (!t) fail("unknown-id", `\`from\` ${JSON.stringify(o.from)} is not in the game`);
       if (t.template !== true || t.type !== o.type) fail("object", `\`from\` ${o.from} is not a template of type ${o.type}`);
     }
+    structure(o);
     const why = options?.validateObject?.(o);
     if (why) fail("object", `the object does not follow the world schema: ${typeof why === "string" ? why : "refused by validateObject"}`);
     d.push(structuredClone(o));
@@ -234,7 +235,7 @@ const ACTIONS = {
     if (!o) fail("unknown-id", `\`target\` ${JSON.stringify(a.target)} is not in the game`);
     if (o.type === "location") fail("wrong-type", "a location is not found: it is visited");
     if (a.side !== undefined && o.type !== "passage") fail("wrong-type", "`side` is given and `target` is not a passage");
-    if (a.side === undefined && o.type === "passage") fail("wrong-type", "`target` is a passage: say which `side` was found");
+    if (a.side === undefined && o.type === "passage" && o.visibility !== "hidden") fail("wrong-type", "`target` is a passage: say which `side` was found (without `side` only a passage that is itself hidden is found)");
     const key = a.side ? `${a.target}:${a.side}` : a.target;
     if (!p.found.includes(key)) d.setParty(p.id, { found: [...p.found, key] });
   } },
@@ -323,6 +324,27 @@ function encounter(d, a, p) {
   else if (bring) d.set(bring, { parent: a.parent ?? p.place });
 }
 
+/**
+ * The minimal structural check of an added object, for what core knows without the JSON schema: strings where strings are meant, the lists
+ * and attributes each type needs (unless it has `from`). The full check against the world schema (SPEC §15.2) is `options.validateObject`.
+ */
+function structure(o) {
+  for (const k of ["name", "description", "notes", "presence", "where"]) if (o[k] !== undefined && typeof o[k] !== "string") fail("object", `\`${k}\` must be a string`);
+  if (o.visibility !== undefined && !["visible", "hidden", "dm-only"].includes(o.visibility)) fail("object", "`visibility` must be visible, hidden or dm-only");
+  if (o.tags !== undefined && !(Array.isArray(o.tags) && o.tags.every((t) => typeof t === "string"))) fail("object", "`tags` must be a list of strings");
+  if (o.ext !== undefined && !isObj(o.ext)) fail("object", "`ext` must be an object");
+  const list = (k) => { if (!Array.isArray(o[k]) || o[k].length === 0 || !o[k].every((e) => isObj(e) && typeof e.name === "string" && e.name !== "")) fail("object", `\`${k}\` must be a list of entries with a name`); };
+  if (o.type === "mob" && (o.from === undefined || o.creatures !== undefined)) list("creatures");
+  if (o.type === "loot" && o.items !== undefined) list("items");
+  if (o.type === "clue" && o.from === undefined && typeof o.content !== "string") fail("object", "a clue needs `content`");
+  if (o.type === "encounter-table" && (o.from === undefined || o.entries !== undefined)) {
+    if (!Array.isArray(o.entries) || o.entries.length === 0 || !o.entries.every(isObj)) fail("object", "an encounter table needs `entries`");
+    if ((o.mode ?? "roll") === "roll" && o.from === undefined && !facesOf(o.die)) fail("object", "a table in roll mode needs a `die` like d6");
+  }
+  for (const k of ["alive", "captured", "taken", "armed", "happened"]) if (o[k] !== undefined && typeof o[k] !== "boolean") fail("object", `\`${k}\` must be true or false`);
+  if (o.attitude !== undefined && !ATTITUDES.includes(o.attitude)) fail("object", `\`attitude\` must be one of ${ATTITUDES.join(", ")}`);
+}
+
 // ---------- split-group ----------
 function splitGroup(d, a) {
   const g = need(d, a.group, ["mob", "loot"], "`group`");
@@ -354,6 +376,7 @@ function splitGroup(d, a) {
     if (have > n) keep.push({ ...x, [count]: have - n });
   });
   // the new object: the group as it is (templates resolved), its own id, no `from`, and only what left
+  if (a.away === true && g.type === "loot") fail("precondition", "a loot is not sent away: `away` is for a mob");
   const { id: _id, from: _from, parent, ...rest } = structuredClone(g);
   if (g.type === "loot") { delete rest.coins; delete rest.light; } // money and a lamp are not parted by entries: they stay with the group
   d.set(a.group, { [key]: keep });

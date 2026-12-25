@@ -190,9 +190,9 @@ function build(doc, state, options, idsOnly, P = null) {
 
   // ---------- what is in them ----------
   const givenDoc = (o) => o.type === "clue" && get(o.parent)?.type === "document" && given(get(o.parent));
-  /** the party has found, taken or been given it */
+  /** the party has found, taken or been given it (in a game's copy: found, seen or given; that another party took a loot reveals nothing to this one) */
   const seen = (o) => (P
-    ? found(o.id) || P.seen.has(o.id) || (o.type === "loot" && o.taken === true) || (o.type === "document" && given(o)) || givenDoc(o)
+    ? found(o.id) || P.seen.has(o.id) || (o.type === "document" && given(o)) || givenDoc(o)
     : found(o.id) || done(o.id) || (o.type === "trap" && flag(`${o.id}:disarmed`)) || givenDoc(o));
   /** the DM's own word on a thing: `<id>:shown` true or false (anything else is no word) */
   const shownOf = (o) => (SENDABLE.has(o.type) && Object.hasOwn(flags, `${o.id}:shown`) && typeof flags[`${o.id}:shown`] === "boolean" ? flags[`${o.id}:shown`] : undefined);
@@ -262,7 +262,8 @@ function build(doc, state, options, idsOnly, P = null) {
     let ok = SENDABLE.has(o.type) && gate(o, ignoreDone) && holder(o) !== null;
     // inside another thing (a pocket, a chest, a defeated band): it must itself have been found or taken
     const parent = get(o.parent);
-    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !seen(o) && shownOf(o) !== true) ok = false;
+    // (in a game's copy what a mob carried is reachable once it is defeated: it shows when not hidden, the gate has asked for the rest)
+    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !(P && parent.type === "mob") && !seen(o) && shownOf(o) !== true) ok = false;
     busy.delete(key);
     known.set(key, ok);
     return ok;
