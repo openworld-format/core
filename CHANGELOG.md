@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.0 — 2026-12-25
+
+For OWF 0.18 and PLAY 0.3.0.
+
+- `PLAY_VERSION` is "0.3"; plays of 0.1 and 0.2 are still read.
+- New action `forget` (PLAY §6.5; 35 actions in `ACTION_NAMES`): `{ do: "forget", party, target, side? }` takes the id (or `<passage>:<side>`) out of the party's `visited`, `found`, `seen` and `given`. It removes only that id, never changes the game's copy and does not touch another party. It does not apply (`precondition`) when the party knows none of it or when `target` is its current place; `side` on something that is not a passage is `wrong-type`. `view` follows: a forgotten place or clue no longer shows.
+- `moveLog(play, world, { sha256 | bytes, allowTitleChange, validateObject })`, a new export of `openworld-core/play` (PLAY §3.1): moves a play to another file of the world, replaying without stopping; leaves out the actions that do not apply (and those that depended on them) and reports them as `dropped`, `[{ index, action, code, message }]` (`index` in the old log). Gives `{ play, dropped }`, with the new `world` header, `characters` and `start`; `{ play: null, dropped: [], error }` when the move is refused (a different title without `allowTitleChange`, no hash, not a play file or a version it does not read). The input is not changed.
+- `convertOldState`: `<id>:shown` = `true` on a clue or a location becomes `see` (PLAY §10); every other `shown` key (another type, or `false`) is not converted and is reported in `left` with its reason.
+- A character who left (`remove-character`) comes back under a new id (PLAY §3.2): the old id stays taken (`exists`). No code change; covered by a test.
+
 ## 0.14.0 — 2026-12-25
 
 For OWF 0.18 and PLAY 0.2.0.

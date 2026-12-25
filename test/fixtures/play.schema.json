@@ -7,7 +7,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "format": { "const": "openworld-play" },
-    "play": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The version of PLAY.md the file follows (major.minor of 0.1.0)." },
+    "play": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The version of PLAY.md the file follows (major.minor of 0.3.0)." },
     "world": { "$ref": "#/$defs/world-ref" },
     "start": { "$ref": "#/$defs/time-of-day", "description": "The time of day at clock 0. Default: the world's dawn. See PLAY.md §8.3." },
     "characters": { "type": "array", "items": { "$ref": "#/$defs/character" }, "description": "The characters the game starts with, as add-character actions before the first one of the log." },
@@ -102,7 +102,8 @@
         { "$ref": "#/$defs/remove" },
         { "$ref": "#/$defs/find" },
         { "$ref": "#/$defs/see" },
-        { "$ref": "#/$defs/give" }
+        { "$ref": "#/$defs/give" },
+        { "$ref": "#/$defs/forget" }
       ]
     },
 
@@ -404,6 +405,19 @@
         "do": { "const": "see" },
         "party": { "$ref": "#/$defs/id" },
         "target": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "forget": {
+      "description": "Since 0.3. The party forgets `target` (with `side`, `<target>:<side>`): its id leaves visited, found, seen and given. PLAY.md §6.5.",
+      "type": "object",
+      "required": ["do", "party", "target"],
+      "properties": {
+        "do": { "const": "forget" },
+        "party": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "side": { "enum": ["a", "b"] },
         "note": { "$ref": "#/$defs/note" }
       },
       "additionalProperties": false
