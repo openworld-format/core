@@ -48,18 +48,23 @@ export function makeLight(w) {
     if (sources.has(id)) return sources.get(id);
     const o = w.get(id), l = o?.light;
     let out = null;
-    if (w.from015 && (o?.type === "fixture" || o?.type === "loot") && l && typeof l === "object" && !Array.isArray(l)) {
-      const source = typeof l.source === "string" && Object.hasOwn(USUAL, l.source) ? l.source : null;
-      const unit = l.unit === "m" ? "m" : "ft", usual = source ? USUAL[source].map((v) => (unit === "m" ? tidy(v * FT) : v)) : null;
-      let bright = reach(l.bright), dim = reach(l.dim);
-      if (source || bright !== null || dim !== null) {
-        if (bright === null) bright = usual ? usual[0] : 0;
-        if (dim === null) dim = usual ? usual[1] : bright;
-        out = { source, bright, dim: Math.max(dim, bright), unit, lit: l.lit !== false, fixed: l.fixed === true };
-      }
+    if (w.from015 && (o?.type === "fixture" || o?.type === "loot")) {
+      const r = reachesOf(l);
+      if (r) out = { ...r, lit: l.lit !== false, fixed: l.fixed === true };
     }
     sources.set(id, out);
     return out;
+  }
+  /** { source, bright, dim, unit } of a `light` object (§10.11) with the usual reaches applied, or null when it is not one */
+  function reachesOf(l) {
+    if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+    const source = typeof l.source === "string" && Object.hasOwn(USUAL, l.source) ? l.source : null;
+    const unit = l.unit === "m" ? "m" : "ft", usual = source ? USUAL[source].map((v) => (unit === "m" ? tidy(v * FT) : v)) : null;
+    let bright = reach(l.bright), dim = reach(l.dim);
+    if (!source && bright === null && dim === null) return null;
+    if (bright === null) bright = usual ? usual[0] : 0;
+    if (dim === null) dim = usual ? usual[1] : bright;
+    return { source, bright, dim: Math.max(dim, bright), unit };
   }
 
   // ---------- the state of play (Appendix A) ----------
@@ -268,6 +273,22 @@ export function makeLight(w) {
           if (cells.length) { seen.add(o.id); burning.push({ o, src, cells, rb, rd }); }
         }
       }
+      // the lights a party carries (PLAY.md §8.4): each a source at the middle cell of the party's place (or of the nearest place above that has cells here)
+      const carried = Array.isArray(state?.carried) ? state.carried : [];
+      carried.forEach((c, k) => {
+        const src = reachesOf(c), at = typeof c?.place === "string" ? w.up(c.place) : [];
+        if (!src) return;
+        for (const a of at) {
+          const held = a.type === "location" && (a.id === m.M ? m.byHolder.get(m.M) : m.byHolder.get(a.id));
+          if (!held?.length) continue;
+          const f = (src.unit === "m" ? 1 : FT) / (grid.size * plan.METRES[gunit]), rb = src.bright * f, rd = src.dim * f;
+          if (rd < 0.5 - EPS) break;
+          const o = { id: `carried:${k}` };
+          order.set(o.id, Number.MAX_SAFE_INTEGER - carried.length + k);
+          burning.push({ o, src, cells: [plan.middle(m, held, false, a.id, true)], rb, rd });
+          break;
+        }
+      });
       burning.sort((a, b) => order.get(a.o.id) - order.get(b.o.id));
       if (burning.length) {
         const g = geometry(m), closed = Uint8Array.from(g.fixed);

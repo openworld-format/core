@@ -24,6 +24,7 @@
   "exports": {
     ".": "./src/index.js",
     "./shape": "./src/shape.js",
+    "./play": "./src/play.js",
     "./package.json": "./package.json"
   },
   "files": [

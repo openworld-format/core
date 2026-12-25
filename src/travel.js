@@ -27,7 +27,7 @@ const die = (random, sides) => {
 };
 
 /** the faces of a die written "d<N>", or null */
-const facesOf = (text) => { const m = typeof text === "string" ? /^d([1-9]\d{0,8})$/.exec(text) : null; return m ? Number(m[1]) : null; };
+export const facesOf = (text) => { const m = typeof text === "string" ? /^d([1-9]\d{0,8})$/.exec(text) : null; return m ? Number(m[1]) : null; };
 
 /** whether an entry's `range` (an integer ≥ 1, or "<from>-<to>") holds a result */
 function inRange(range, roll) {

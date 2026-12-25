@@ -1,0 +1,23 @@
+{
+  "format": "openworld-play",
+  "play": "0.1",
+  "world": { "title": "Brackenford", "version": "0.17", "sha256": "2f0d1fe833897a327ce35881d7fe0885ea2bfdce81118dfc930df8d3c6a26aa0" },
+  "characters": [
+    {"id": "tamsin", "name": "Tamsin Reed", "characteristics": {"pace": {"size": 24, "unit": "mi"}, "darkvision": {"size": 60, "unit": "ft"}}},
+    {"id": "corwin", "name": "Corwin Hale", "characteristics": {"pace": {"size": 18, "unit": "mi"}}}
+  ],
+  "log": [
+    {"do": "form", "party": "company", "characters": ["tamsin", "corwin"], "place": "bf-cave-mouth"},
+    {"do": "go", "party": "company", "to": "bf-cave-pool", "minutes": 15},
+    {"do": "find", "party": "company", "target": "bf-pool-trap", "note": "Tamsin sees the slick ledge"},
+    {"do": "disarm", "party": "company", "trap": "bf-pool-trap"},
+    {"do": "go", "party": "company", "to": "bf-cave-dig", "minutes": 20},
+    {"do": "set-attitude", "party": "company", "target": "bf-dig-goblins", "attitude": "hostile"},
+    {"do": "split-group", "party": "company", "group": "bf-dig-goblins", "new": "bf-dig-goblins-2", "entries": [{"name": "Goblin Warrior", "n": 1}], "away": true, "note": "one of the three bolts into the dark"},
+    {"do": "kill", "party": "company", "target": "bf-dig-goblins", "note": "the other two"},
+    {"do": "take", "party": "company", "loot": "bf-goblin-pay"},
+    {"do": "wait", "party": "company", "minutes": 10},
+    {"do": "add", "party": "company", "object": {"id": "bf-ansel", "type": "npc", "name": "Old Ansel", "role": "peddler", "attitude": "friendly", "parent": "bf-cave-dig"}},
+    {"do": "place", "party": "company", "object": "bf-dig-goblins-2", "parent": "bf-cave-grotto", "note": "the GM finds the runaway again"}
+  ]
+}
