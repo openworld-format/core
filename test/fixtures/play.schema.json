@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "OpenWorld Play file",
+  "description": "The log of one game: its characters and the actions its parties took, on one world as prepared. See PLAY.md §3.",
+  "type": "object",
+  "required": ["format", "play", "world", "log"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "openworld-play" },
+    "play": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The version of PLAY.md the file follows (major.minor of 0.1.0)." },
+    "world": { "$ref": "#/$defs/world-ref" },
+    "start": { "$ref": "#/$defs/time-of-day", "description": "The time of day at clock 0. Default: the world's dawn. See PLAY.md §8.3." },
+    "characters": { "type": "array", "items": { "$ref": "#/$defs/character" }, "description": "The characters the game starts with, as add-character actions before the first one of the log." },
+    "log": { "type": "array", "items": { "$ref": "#/$defs/action" } }
+  },
+  "additionalProperties": false,
+
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+    "time-of-day": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+    "minutes": { "type": "number", "minimum": 0, "description": "Minutes, a real number, never rounded." },
+
+    "world-ref": {
+      "description": "The world as prepared the log applies to. A log is not replayed on another world (PLAY.md §3.1).",
+      "type": "object",
+      "required": ["title", "version", "sha256"],
+      "properties": {
+        "title": { "type": "string" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the bytes of the .owf file." }
+      },
+      "additionalProperties": false
+    },
+
+    "distance": {
+      "description": "A length, as a grid size is (SPEC.md §4.8): size in unit.",
+      "type": "object",
+      "required": ["size", "unit"],
+      "properties": {
+        "size": { "type": "number", "exclusiveMinimum": 0 },
+        "unit": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+
+    "characteristics": {
+      "description": "A map the host fills. Named keys the tools agree on: pace (a distance per day on open ground) and darkvision (a distance). PLAY.md §3.2.",
+      "type": "object",
+      "properties": {
+        "pace": { "$ref": "#/$defs/distance" },
+        "darkvision": { "$ref": "#/$defs/distance" }
+      }
+    },
+
+    "character": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "characteristics": { "$ref": "#/$defs/characteristics" }
+      },
+      "additionalProperties": false
+    },
+
+    "roll": {
+      "description": "One roll of a journey, in the order along the route: the table, the result of the chance (a die of m sides, when the table has a chance) and of the die (in roll mode). PLAY.md §8.2.",
+      "type": "object",
+      "required": ["table"],
+      "properties": {
+        "table": { "$ref": "#/$defs/id" },
+        "chance": { "type": "integer", "minimum": 1 },
+        "die": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+
+    "note": { "type": "string", "description": "For people. Never read by a tool." },
+
+    "action": {
+      "description": "One action: a fact, never an attempt. `do` names it. PLAY.md §6.",
+      "oneOf": [
+        { "$ref": "#/$defs/add-character" },
+        { "$ref": "#/$defs/set-characteristics" },
+        { "$ref": "#/$defs/form" },
+        { "$ref": "#/$defs/split" },
+        { "$ref": "#/$defs/join" },
+        { "$ref": "#/$defs/go" },
+        { "$ref": "#/$defs/wait" },
+        { "$ref": "#/$defs/passage-action" },
+        { "$ref": "#/$defs/source-action" },
+        { "$ref": "#/$defs/take" },
+        { "$ref": "#/$defs/trap-action" },
+        { "$ref": "#/$defs/happen" },
+        { "$ref": "#/$defs/encounter" },
+        { "$ref": "#/$defs/target-action" },
+        { "$ref": "#/$defs/set-attitude" },
+        { "$ref": "#/$defs/split-group" },
+        { "$ref": "#/$defs/add" },
+        { "$ref": "#/$defs/place" },
+        { "$ref": "#/$defs/remove" },
+        { "$ref": "#/$defs/find" },
+        { "$ref": "#/$defs/see" },
+        { "$ref": "#/$defs/give" }
+      ]
+    },
+
+    "add-character": {
+      "type": "object",
+      "required": ["do", "character", "name"],
+      "properties": {
+        "do": { "const": "add-character" },
+        "character": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "characteristics": { "$ref": "#/$defs/characteristics" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "set-characteristics": {
+      "type": "object",
+      "required": ["do", "character"],
+      "anyOf": [{ "required": ["set"] }, { "required": ["unset"] }],
+      "properties": {
+        "do": { "const": "set-characteristics" },
+        "character": { "$ref": "#/$defs/id" },
+        "set": { "$ref": "#/$defs/characteristics" },
+        "unset": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "form": {
+      "description": "`party` is the id of the new party.",
+      "type": "object",
+      "required": ["do", "party", "characters", "place"],
+      "properties": {
+        "do": { "const": "form" },
+        "party": { "$ref": "#/$defs/id" },
+        "characters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "place": { "$ref": "#/$defs/id" },
+        "clock": { "$ref": "#/$defs/minutes", "default": 0 },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "split": {
+      "description": "Some characters of `party` leave as the new party `new`.",
+      "type": "object",
+      "required": ["do", "party", "new", "characters"],
+      "properties": {
+        "do": { "const": "split" },
+        "party": { "$ref": "#/$defs/id" },
+        "new": { "$ref": "#/$defs/id" },
+        "characters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "join": {
+      "description": "`with` joins `party`, which goes on.",
+      "type": "object",
+      "required": ["do", "party", "with"],
+      "properties": {
+        "do": { "const": "join" },
+        "party": { "$ref": "#/$defs/id" },
+        "with": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+
+    "go": {
+      "description": "The party is now in `to`. With `travel`, along the quickest route of the map, and the clock moves by the hours of travel; without it, by `minutes` (default 0).",
+      "type": "object",
+      "required": ["do", "party", "to"],
+      "not": { "required": ["travel", "minutes"] },
+      "properties": {
+        "do": { "const": "go" },
+        "party": { "$ref": "#/$defs/id" },
+        "to": { "$ref": "#/$defs/id" },
+        "minutes": { "$ref": "#/$defs/minutes" },
+        "travel": {
+          "type": "object",
+          "required": ["pace", "day"],
+          "properties": {
+            "pace": { "$ref": "#/$defs/distance" },
+            "day": { "type": "number", "exclusiveMinimum": 0, "maximum": 24, "description": "Hours of travel in a day." },
+            "slow": { "type": "number", "minimum": 1, "default": 1, "description": "How many times slower on difficult and wade ground." },
+            "swim": { "type": "boolean", "default": false }
+          },
+          "additionalProperties": false
+        },
+        "rolls": { "type": "array", "items": { "$ref": "#/$defs/roll" } },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "dependentRequired": { "rolls": ["travel"] },
+      "additionalProperties": false
+    },
+    "wait": {
+      "type": "object",
+      "required": ["do", "party", "minutes"],
+      "properties": {
+        "do": { "const": "wait" },
+        "party": { "$ref": "#/$defs/id" },
+        "minutes": { "type": "number", "exclusiveMinimum": 0 },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+
+    "passage-action": {
+      "type": "object",
+      "required": ["do", "party", "passage"],
+      "properties": {
+        "do": { "enum": ["open", "close", "lock", "unlock"] },
+        "party": { "$ref": "#/$defs/id" },
+        "passage": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "source-action": {
+      "type": "object",
+      "required": ["do", "party", "source"],
+      "properties": {
+        "do": { "enum": ["light", "put-out"] },
+        "party": { "$ref": "#/$defs/id" },
+        "source": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "take": {
+      "type": "object",
+      "required": ["do", "party", "loot"],
+      "properties": {
+        "do": { "const": "take" },
+        "party": { "$ref": "#/$defs/id" },
+        "loot": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "trap-action": {
+      "type": "object",
+      "required": ["do", "party", "trap"],
+      "properties": {
+        "do": { "enum": ["trigger", "arm", "disarm"] },
+        "party": { "$ref": "#/$defs/id" },
+        "trap": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "happen": {
+      "type": "object",
+      "required": ["do", "party", "event"],
+      "properties": {
+        "do": { "const": "happen" },
+        "party": { "$ref": "#/$defs/id" },
+        "event": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "encounter": {
+      "description": "An entry of a table happens. `add` is the id of the instance made when the entry's mob is a template; `parent` where it appears (default: where the party is).",
+      "type": "object",
+      "required": ["do", "party", "table", "entry"],
+      "properties": {
+        "do": { "const": "encounter" },
+        "party": { "$ref": "#/$defs/id" },
+        "table": { "$ref": "#/$defs/id" },
+        "entry": { "type": "integer", "minimum": 0 },
+        "add": { "$ref": "#/$defs/id" },
+        "parent": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+
+    "target-action": {
+      "type": "object",
+      "required": ["do", "party", "target"],
+      "properties": {
+        "do": { "enum": ["kill", "revive", "capture", "release"] },
+        "party": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "set-attitude": {
+      "type": "object",
+      "required": ["do", "party", "target", "attitude"],
+      "properties": {
+        "do": { "const": "set-attitude" },
+        "party": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "attitude": { "enum": ["hostile", "wary", "neutral", "friendly", "allied"] },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "split-group": {
+      "description": "Some of the creatures of a mob (or items of a loot) part ways and become the new object `new`. Without `away` it has the same parent; with it, none.",
+      "type": "object",
+      "required": ["do", "party", "group", "new", "entries"],
+      "properties": {
+        "do": { "const": "split-group" },
+        "party": { "$ref": "#/$defs/id" },
+        "group": { "$ref": "#/$defs/id" },
+        "new": { "$ref": "#/$defs/id" },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "n"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "n": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "away": { "type": "boolean", "default": false },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "add": {
+      "description": "A new object in the game's copy: a contained object (never a location, a passage or a template), with its own id. A mob or an npc may have no parent.",
+      "type": "object",
+      "required": ["do", "party", "object"],
+      "properties": {
+        "do": { "const": "add" },
+        "party": { "$ref": "#/$defs/id" },
+        "object": {
+          "$ref": "world.schema.json#/$defs/object",
+          "properties": { "type": { "not": { "enum": ["location", "passage"] } }, "template": { "const": false } },
+          "unevaluatedProperties": false
+        },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "place": {
+      "type": "object",
+      "required": ["do", "party", "object", "parent"],
+      "properties": {
+        "do": { "const": "place" },
+        "party": { "$ref": "#/$defs/id" },
+        "object": { "$ref": "#/$defs/id" },
+        "parent": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "remove": {
+      "description": "A mob or an npc is nowhere any more: no parent.",
+      "type": "object",
+      "required": ["do", "party", "object"],
+      "properties": {
+        "do": { "const": "remove" },
+        "party": { "$ref": "#/$defs/id" },
+        "object": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+
+    "find": {
+      "description": "`target` is a hidden object, a trap with detect, or, with `side`, a passage whose side is hidden.",
+      "type": "object",
+      "required": ["do", "party", "target"],
+      "properties": {
+        "do": { "const": "find" },
+        "party": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "side": { "enum": ["a", "b"] },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "see": {
+      "type": "object",
+      "required": ["do", "party", "target"],
+      "properties": {
+        "do": { "const": "see" },
+        "party": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    },
+    "give": {
+      "type": "object",
+      "required": ["do", "party", "document"],
+      "properties": {
+        "do": { "const": "give" },
+        "party": { "$ref": "#/$defs/id" },
+        "document": { "$ref": "#/$defs/id" },
+        "note": { "$ref": "#/$defs/note" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

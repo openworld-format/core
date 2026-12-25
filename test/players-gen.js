@@ -184,16 +184,16 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
     return o;
   };
   const makers = {
-    npc: (o) => Object.assign(o, { catalog: `cat:${mk(o.id, "npc.catalog")}`, role: mk(o.id, "npc.role"), goals: mk(o.id, "npc.goals"), personality: mk(o.id, "npc.personality"), attitude: "hostile" }),
-    mob: (o) => Object.assign(o, { creatures: [{ name: mk(o.id, "mob.creatures.name"), count: mkNum(o.id, "mob.creatures.count"), catalog: `cat:${mk(o.id, "mob.creatures.catalog")}`, ext: ext(o.id, "mob.creatures.ext") }], behavior: mk(o.id, "mob.behavior") }),
+    npc: (o) => Object.assign(o, { catalog: `cat:${mk(o.id, "npc.catalog")}`, role: mk(o.id, "npc.role"), goals: mk(o.id, "npc.goals"), personality: mk(o.id, "npc.personality"), attitude: "hostile", alive: true, captured: false }),
+    mob: (o) => Object.assign(o, { creatures: [{ name: mk(o.id, "mob.creatures.name"), count: mkNum(o.id, "mob.creatures.count"), catalog: `cat:${mk(o.id, "mob.creatures.catalog")}`, ext: ext(o.id, "mob.creatures.ext") }], behavior: mk(o.id, "mob.behavior"), alive: true, attitude: "wary", captured: false }),
     loot: (o) => Object.assign(o, { items: [{ name: mk(o.id, "loot.items.name"), quantity: 2 + (n % 3), catalog: `cat:${mk(o.id, "loot.items.catalog")}`, rarity: "rare", value: mk(o.id, "loot.items.value"), notes: mk(o.id, "loot.items.notes"), ext: ext(o.id, "loot.items.ext") }],
-      coins: { gp: mkNum(o.id, "loot.coins.gp"), cp: mkNum(o.id, "loot.coins.cp") }, container: mk(o.id, "loot.container"), ...(r.chance(0.4) ? { light: light() } : {}) }),
+      coins: { gp: mkNum(o.id, "loot.coins.gp"), cp: mkNum(o.id, "loot.coins.cp") }, container: mk(o.id, "loot.container"), taken: false, ...(r.chance(0.4) ? { light: light() } : {}) }),
     document: (o) => Object.assign(o, { form: mk(o.id, "document.form"), text: mk(o.id, "document.text") }),
     clue: (o) => Object.assign(o, { content: mk(o.id, "clue.content"), targets: [] }),
     trap: (o) => Object.assign(o, { trigger: mk(o.id, "trap.trigger"), detect: check(o.id, "trap.detect"), disarm: check(o.id, "trap.disarm"), save: check(o.id, "trap.save"), effect: mk(o.id, "trap.effect"), armed: true, resets: false }),
     fixture: (o) => Object.assign(o, { interactions: mk(o.id, "fixture.interactions"), ...(r.chance(0.4) ? { light: light() } : {}) }),
     service: (o) => Object.assign(o, { offers: [{ name: mk(o.id, "service.offers.name"), price: mk(o.id, "service.offers.price"), catalog: `cat:${mk(o.id, "service.offers.catalog")}`, ext: ext(o.id, "service.offers.ext") }], hours: mk(o.id, "service.hours") }),
-    event: (o) => Object.assign(o, { trigger: mk(o.id, "event.trigger"), effect: mk(o.id, "event.effect"), repeat: "once" }),
+    event: (o) => Object.assign(o, { trigger: mk(o.id, "event.trigger"), effect: mk(o.id, "event.effect"), repeat: "once", happened: false }),
     "encounter-table": (o) => Object.assign(o, { mode: "roll", die: "d6", when: mk(o.id, "table.when"), travel: { hours: 4, chance: "1 in 6" },
       entries: [{ range: "1-3", text: mk(o.id, "table.entries.text"), mob: tpl.id }, { range: "4-6", text: mk(o.id, "table.entries.text") }] }),
   };
@@ -212,6 +212,7 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
   }
   for (const type of ["npc", "fixture", "loot", "event", "encounter-table"]) put(type, market, market);
   for (const g of groups) { put("encounter-table", g, null); put("npc", g, null); }
+  { const seq = made.find((o) => o.type === "encounter-table" && o.parent === market.id); Object.assign(seq, { mode: "sequence", used: [0] }); delete seq.die; } // a table in sequence mode, one entry used
   for (const p of passages.slice(0, 4)) { put("trap", p, null); put("mob", p, null); }
   // things inside things
   const nest = (parentType, childType, count) => {

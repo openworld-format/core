@@ -135,13 +135,31 @@ export function playerView(doc, state, options = {}) { return build(doc, state, 
  */
 export function playersSee(doc, state, options = {}) { return build(doc, state, options, true); }
 
-function build(doc, state, options, idsOnly) {
+/**
+ * What the players of one party may see of a game (PLAY.md §9): the same cut as `playerView`, from a game's copy and a party instead
+ * of a play state. `view` is `{ visited, place, found, seen, given, night }` (the party's own lists, as arrays or sets); `doc` is the
+ * game's copy. Gives `{ world, here, visited, night }`: the world cut to what the party may know, with how things are now (doors,
+ * `alive: false`, `taken`, `lit`), the party's place and the places it has visited. Called through `view` of `openworld-core/play`.
+ */
+export function viewOf(doc, view, options = {}) {
+  const set = (v) => new Set(Array.isArray(v) ? v : v instanceof Set ? [...v] : []);
+  const P = { found: set(view.found), seen: set(view.seen), given: set(view.given), night: view.night === true };
+  const r = build(doc, { visited: Array.isArray(view.visited) ? view.visited : [] }, { rename: options.rename, here: view.place }, false, P);
+  return { world: r.world, here: r.here, visited: r.state.visited, night: P.night };
+}
+
+function build(doc, state, options, idsOnly, P = null) {
   const opts = isObj(options) ? options : {};
   const rename0 = typeof opts.rename === "function" ? opts.rename : (id) => id;
   const st = isObj(state) ? state : {};
   const flags = isObj(st.flags) ? st.flags : {};
   const flag = (key) => Object.hasOwn(flags, key) && !!flags[key];
-  const found = (id) => flag(`${id}:found`), done = (id) => flag(`${id}:done`);
+  // the party of a game's copy (PLAY.md §9) or the flags of Appendix A: what has been found, taken, given and what has happened
+  const found = P ? (id) => P.found.has(id) : (id) => flag(`${id}:found`), done = (id) => flag(`${id}:done`);
+  const lootTaken = (o) => (P ? o.taken === true : done(o.id));
+  const defeated = (o) => (P ? o.alive === false : done(o.id));
+  const happened = (o) => (P ? o.happened === true : done(o.id));
+  const given = (o) => (P ? P.given.has(o.id) : done(o.id));
 
   const objects = (Array.isArray(doc?.objects) ? doc.objects : []).filter((o) => isObj(o) && typeof o.id === "string");
   const rd = readWorld({ ...doc, objects });
@@ -171,9 +189,11 @@ function build(doc, state, options, idsOnly) {
   for (const id of K) for (const a of rd.ancestors(id)) if (!K.has(a.id) && a.type === "location") bare.add(a.id);
 
   // ---------- what is in them ----------
-  const givenDoc = (o) => o.type === "clue" && get(o.parent)?.type === "document" && done(o.parent);
-  /** the party has found, taken or been given it */
-  const seen = (o) => found(o.id) || done(o.id) || (o.type === "trap" && flag(`${o.id}:disarmed`)) || givenDoc(o);
+  const givenDoc = (o) => o.type === "clue" && get(o.parent)?.type === "document" && given(get(o.parent));
+  /** the party has found, taken or been given it (in a game's copy: found, seen or given; that another party took a loot reveals nothing to this one) */
+  const seen = (o) => (P
+    ? found(o.id) || P.seen.has(o.id) || (o.type === "document" && given(o)) || givenDoc(o)
+    : found(o.id) || done(o.id) || (o.type === "trap" && flag(`${o.id}:disarmed`)) || givenDoc(o));
   /** the DM's own word on a thing: `<id>:shown` true or false (anything else is no word) */
   const shownOf = (o) => (SENDABLE.has(o.type) && Object.hasOwn(flags, `${o.id}:shown`) && typeof flags[`${o.id}:shown`] === "boolean" ? flags[`${o.id}:shown`] : undefined);
   const present = (o) => o.presence !== undefined && o.presence !== null && o.presence !== "";
@@ -183,9 +203,11 @@ function build(doc, state, options, idsOnly) {
     if (shownOf(o) === true) return o.type !== "mob" || ignoreDone || !done(o.id); // the DM's word; a defeated mob stays gone
     if ((o.visibility === "hidden" || present(o)) && !seen(o)) return false;
     switch (o.type) {
-      case "mob": return ignoreDone || !done(o.id);
-      case "document": return done(o.id);
-      case "clue": case "trap": return seen(o);
+      // in a game's copy a defeated mob is still there, `alive: false`; a document or a clue in plain view is shown, its text only once given (PLAY.md §9)
+      case "mob": return P ? true : ignoreDone || !done(o.id);
+      case "document": return P ? true : done(o.id);
+      case "clue": return P ? true : seen(o);
+      case "trap": return seen(o);
       default: return true;
     }
   };
@@ -195,8 +217,9 @@ function build(doc, state, options, idsOnly) {
   const visibleFrom = (p, end) => {
     const side = p[`side_${end}`], other = end === "a" ? "b" : "a";
     if (side?.visibility !== "hidden") return true;
-    return flag(`${p.id}:${end}:found`) || (K.has(p[other]) && flag(`${p.id}:${other}:found`))
-      || (typeof side.revealed_by === "string" && side.revealed_by !== "other-side" && flag(`${side.revealed_by}:done`));
+    const has = (e) => (P ? P.found.has(`${p.id}:${e}`) : flag(`${p.id}:${e}:found`));
+    return has(end) || (K.has(p[other]) && has(other))
+      || (typeof side.revealed_by === "string" && side.revealed_by !== "other-side" && (P ? get(side.revealed_by)?.happened === true : flag(`${side.revealed_by}:done`)));
   };
   /** an end of a passage counts as known when its place is known and its side is not hidden from there */
   const endKnown = (p, end) => typeof p[end] === "string" && K.has(p[end]) && visibleFrom(p, end);
@@ -204,7 +227,7 @@ function build(doc, state, options, idsOnly) {
   const passageSent = (p) => {
     if (!passageMemo.has(p.id)) {
       let ok = false;
-      if (p.visibility !== "dm-only" && !((p.visibility === "hidden" || present(p)) && !(found(p.id) || done(p.id))))
+      if (p.visibility !== "dm-only" && !((p.visibility === "hidden" || present(p)) && !(found(p.id) || (!P && done(p.id)))))
         ok = endKnown(p, "a") || endKnown(p, "b");
       passageMemo.set(p.id, ok);
     }
@@ -227,8 +250,8 @@ function build(doc, state, options, idsOnly) {
     // on a door: when both its ends count, or the thing itself has been found, taken or shown
     if (p.type === "passage") return passageSent(p) && (bothKnown(p) || self || seen(o) || shownOf(o) === true) ? p.id : null;
     // summoned by an event: once it has happened, in its place, if found, taken or shown
-    if (p.type === "event") return done(p.id) && (self || seen(o) || shownOf(o) === true) ? holder(p, true) : null;
-    if (p.type === "mob" && done(p.id)) return isKnown(p, true) ? holder(p) : null;
+    if (p.type === "event") return happened(p) && (self || seen(o) || shownOf(o) === true) ? holder(p, true) : null;
+    if (p.type === "mob" && defeated(p)) return isKnown(p, true) ? holder(p) : null;
     return isKnown(p, false) ? p.id : null;
   };
   const isKnown = (o, ignoreDone) => {
@@ -239,7 +262,8 @@ function build(doc, state, options, idsOnly) {
     let ok = SENDABLE.has(o.type) && gate(o, ignoreDone) && holder(o) !== null;
     // inside another thing (a pocket, a chest, a defeated band): it must itself have been found or taken
     const parent = get(o.parent);
-    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !seen(o) && shownOf(o) !== true) ok = false;
+    // (in a game's copy what a mob carried is reachable once it is defeated: it shows when not hidden, the gate has asked for the rest)
+    if (ok && parent && parent.type !== "location" && parent.type !== "passage" && !(P && parent.type === "mob" && defeated(parent)) && !seen(o) && shownOf(o) !== true) ok = false;
     busy.delete(key);
     known.set(key, ok);
     return ok;
@@ -514,7 +538,7 @@ function build(doc, state, options, idsOnly) {
   };
   const closureOf = (p) => {
     if (p.nature === "opening") return "open";
-    if (Object.hasOwn(flags, `${p.id}:open`)) return flags[`${p.id}:open`] ? "open" : "closed";
+    if (!P && Object.hasOwn(flags, `${p.id}:open`)) return flags[`${p.id}:open`] ? "open" : "closed";
     const own = p.closure ?? (DOORS.has(p.nature) && !older(version, "0.4") ? "closed" : "open");
     return own === "open" ? "open" : "closed"; // locked and barred are closed to the players
   };
@@ -567,11 +591,11 @@ function build(doc, state, options, idsOnly) {
     const base = [["id", rn(o.id)], ["type", o.type], ["name", text(o.name)], ["parent", rn(parent)]];
     const desc = ["description", description(o.description)];
     switch (o.type) {
-      case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)]]);
-      case "npc": return pack([...base, desc]);
+      case "mob": return pack([["id", rn(o.id)], ["type", "mob"], ["parent", rn(parent)], ["alive", P && o.alive === false ? false : undefined]]);
+      case "npc": return pack([...base, desc, ["alive", P && o.alive === false ? false : undefined]]);
       case "loot": return pack([...base, desc, ["container", text(o.container)],
-        ["items", done(o.id) ? itemsOut(o.items) : undefined], ["coins", done(o.id) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)]]);
-      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", done(o.id) ? body(o.text) : undefined]]);
+        ["items", lootTaken(o) ? itemsOut(o.items) : undefined], ["coins", lootTaken(o) ? coinsOut(o.coins) : undefined], ["light", lightOut(o.light)], ["taken", P && o.taken === true ? true : undefined]]);
+      case "document": return pack([...base, desc, ["form", text(o.form)], ["text", given(o) ? body(o.text) : undefined]]);
       case "clue": return pack([...base, ["content", body(o.content)],
         ["targets", Array.isArray(o.targets) && o.targets.some(knownTarget) ? o.targets.filter(knownTarget).map(rn) : undefined]]);
       case "trap": return pack([...base, desc]);
@@ -621,6 +645,7 @@ function build(doc, state, options, idsOnly) {
     if (isObj(o.light) && Object.hasOwn(flags, `${o.id}:lit`)) put(`${id}:lit`, !!flags[`${o.id}:lit`]);
   }
 
+  if (P) return { world: { format: "openworld", version, world, objects: finalObjects }, state: { visited }, here: here ? rn(here) : null };
   return {
     world: { format: "openworld", version, world, objects: finalObjects },
     state: { visited, flags: out, night: st.night === true },

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 — 2026-12-25
+
+For OWF 0.17 and PLAY 0.1.0.
+
+- Format 0.17 in `readWorld`: `day` (`{ dawn, dusk, dawnMinutes, duskMinutes }`, defaults 06:00 and 18:00, also `dayOf(doc)`), `game` (the `game` of a game's copy or null), and `atLarge`, the mobs and npcs with no `parent` (only in a game's copy: not a root, not drawn, listed for the GM); `atLarge(world)` takes a parsed world or a reader. New exports `FORMAT_VERSION`, `dayOf`, `atLarge`, `minutesOf`, `timeText`. `readWorld(...).placesIn(id)` is now returned too. Older worlds read as before.
+- **`openworld-core/play`** (a new entry in `exports`; the main entry is unchanged): PLAY.md 0.1.0. `replay(world, play, { sha256, validateObject })`, `apply(game, action)` (`{ game, follows }` or `{ error }`, a `PlayError` with `code`, `reason`; nothing is ever changed), all 31 actions with the errors PLAY.md lists and templates resolved in `split-group`, `add` and `encounter`; `journey(game, { party, to, travel })` (the rolls before the dice); `route`, `routeResult`, `timeOfDay`, `isNight`; `lightOf(game, party, carried, { map, level })`; `view(game, party, { rename })` (the player view of a party, PLAY §9); `convertOldState(world, state, { sha256 | bytes, here })` (PLAY §10); `worldHash(bytes)` (SHA-256 in plain JavaScript, synchronous, the same in browsers and Node); `atLarge`, `dayOf`, `PLAY_VERSION`, `ACTION_NAMES`, `PlayError`. See the README.
+- `lightOnMap(map, level, state)` accepts `state.carried`, a list of `{ place, source?, bright?, dim?, unit? }`: lights a party carries, each a source at the middle cell of `place`. The old state of Appendix A (`flags`, `day`) works as before.
+- Review fixes: in `view`, that another party took a hidden loot reveals nothing to a party that has not found it (a hidden clue in `seen` is shown); `split-group` with `away` on a loot, and `close` or `lock` on an `opening`, do not apply; `find` without `side` is allowed for a passage that is itself `hidden` (the converter writes it for `<passage>:found`); `add` checks the structure of the object (type, id, parent, the lists and attributes each type needs) even without `validateObject`, which remains the full schema check; `convertOldState` works without the world's hash (the play then has no `world.sha256` until the host adds it).
+- `go` with `travel` adds to `visited` every place the route passes through, in order, then `to`.
+- A game's copy of a world older than 0.17 writes the defaults that differ from 0.17's, so nothing changes meaning: a door's `closure: open` before 0.4, `bounded: true` for a `bounded: false` before 0.10. `unlock` on a passage that is not locked or barred changes nothing.
+- The player view (`playerView`, `playersSee`) is unchanged for the old state. The attributes of 0.17 are decided for it: none goes out (`alive`, `attitude`, `captured`, `taken`, `happened`, `used`, `day`, `game`); `view` sends `alive: false` and `taken: true`.
+
 ## 0.12.0 — 2026-12-22
 
 For OWF 0.16.
