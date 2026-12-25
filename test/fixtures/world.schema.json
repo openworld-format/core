@@ -33,10 +33,40 @@
           "description": "Since 0.11. The world's own kinds of ground, and changes to the built-in ones. See SPEC.md §7.6.",
           "propertyNames": { "$ref": "#/$defs/kind-name" },
           "additionalProperties": { "$ref": "#/$defs/kind" }
+        },
+        "day": {
+          "type": "object",
+          "description": "Since 0.17. When the day begins and ends. dawn must be before dusk (SPEC.md §15.2, rule 22). See SPEC.md §5.2.",
+          "properties": {
+            "dawn": { "$ref": "#/$defs/time-of-day", "default": "06:00" },
+            "dusk": { "$ref": "#/$defs/time-of-day", "default": "18:00" }
+          },
+          "additionalProperties": false
+        },
+        "game": {
+          "type": "object",
+          "description": "Since 0.17. Present only in a game's copy: the world as prepared it was made from, and how much of the log it has applied. See SPEC.md §5.3.",
+          "required": ["of"],
+          "properties": {
+            "of": {
+              "type": "object",
+              "required": ["title", "version", "sha256"],
+              "properties": {
+                "title": { "type": "string" },
+                "version": { "$ref": "#/$defs/version" },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the bytes of the .owf file of the world as prepared." }
+              },
+              "additionalProperties": false
+            },
+            "applied": { "type": "integer", "minimum": 0, "description": "How many actions of the log this copy has applied." }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
     },
+
+    "time-of-day": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$", "description": "A time of day, 24 hours: HH:MM." },
 
     "kind-name": {
       "type": "string",
@@ -299,8 +329,16 @@
       "properties": {
         "type": { "const": "mob" },
         "creatures": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/creature" } },
-        "behavior": { "$ref": "#/$defs/markdown" }
+        "behavior": { "$ref": "#/$defs/markdown" },
+        "alive": { "type": "boolean", "default": true, "description": "Since 0.17. False for a defeated group, which stays where it fell. See SPEC.md §10.1." },
+        "attitude": { "$ref": "#/$defs/attitude" },
+        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." }
       }
+    },
+
+    "attitude": {
+      "enum": ["hostile", "wary", "neutral", "friendly", "allied"],
+      "description": "How a mob or an npc stands toward the players: one value for the whole object. wary and allied, and attitude on a mob, since 0.17. See SPEC.md §10.4."
     },
 
     "item": {
@@ -327,7 +365,7 @@
         "bright": { "type": "number", "minimum": 0, "description": "How far from the source the light is bright. dim must be at least bright (SPEC.md §15.2, rule 21)." },
         "dim": { "type": "number", "minimum": 0, "description": "How far from the source the light is dim." },
         "unit": { "enum": ["ft", "m"], "default": "ft" },
-        "lit": { "type": "boolean", "default": true, "description": "Whether it burns at the start." },
+        "lit": { "type": "boolean", "default": true, "description": "Whether it burns: now, in a game's copy (SPEC.md §5.3)." },
         "fixed": { "type": "boolean", "default": false, "description": "It cannot be lit or put out in play." }
       },
       "additionalProperties": false
@@ -350,7 +388,8 @@
           "additionalProperties": false
         },
         "container": { "type": "string" },
-        "light": { "$ref": "#/$defs/light-source" }
+        "light": { "$ref": "#/$defs/light-source" },
+        "taken": { "type": "boolean", "default": false, "description": "Since 0.17. Whether the players have taken it. See SPEC.md §10.2." }
       }
     },
 
@@ -372,7 +411,9 @@
         "role": { "type": "string" },
         "goals": { "$ref": "#/$defs/markdown" },
         "personality": { "$ref": "#/$defs/markdown" },
-        "attitude": { "enum": ["friendly", "neutral", "hostile"], "default": "neutral" }
+        "attitude": { "$ref": "#/$defs/attitude", "default": "neutral" },
+        "alive": { "type": "boolean", "default": true, "description": "Since 0.17." },
+        "captured": { "type": "boolean", "default": false, "description": "Since 0.17. Held prisoner, apart from the attitude." }
       }
     },
 
@@ -406,7 +447,8 @@
         "type": { "const": "event" },
         "trigger": { "type": "string" },
         "effect": { "$ref": "#/$defs/markdown" },
-        "repeat": { "enum": ["once", "each"], "default": "once" }
+        "repeat": { "enum": ["once", "each"], "default": "once" },
+        "happened": { "type": "boolean", "default": false, "description": "Since 0.17. Only an event with repeat once says it." }
       }
     },
 
@@ -449,7 +491,13 @@
         "die": { "type": "string", "pattern": "^d[0-9]+$" },
         "when": { "type": "string" },
         "travel": { "$ref": "#/$defs/encounter-travel" },
-        "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/encounter-entry" } }
+        "entries": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/encounter-entry" } },
+        "used": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "Since 0.17. In sequence mode, the indexes of the entries that have happened (SPEC.md §10.8, §15.2 rule 24)."
+        }
       }
     },
 

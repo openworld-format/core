@@ -40,6 +40,37 @@ export function older(a, b) {
   return x < u || (x === u && y < v);
 }
 
+/** the newest version of the format this core reads (SPEC 0.17); older ones are read as they always were */
+export const FORMAT_VERSION = "0.17";
+
+const TIME = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+/** a time of day "HH:MM" as minutes since midnight, or null when it is not one */
+export function minutesOf(text) {
+  const m = typeof text === "string" ? TIME.exec(text) : null;
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+/** minutes since midnight (0 to 1439) as "HH:MM" */
+export function timeText(minutes) {
+  const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+/** the day of a world (SPEC §5.2, from 0.17): { dawn, dusk, dawnMinutes, duskMinutes }, "06:00" and "18:00" for what is not
+ *  written, and for a `day` that is not valid (a `dawn` that is not before the `dusk`) */
+export function dayOf(doc) {
+  const d = doc?.world?.day, use = !!d && typeof d === "object" && !Array.isArray(d);
+  let dawn = minutesOf(use ? d.dawn ?? "06:00" : "06:00"), dusk = minutesOf(use ? d.dusk ?? "18:00" : "18:00");
+  if (dawn === null || dusk === null || dawn >= dusk) { dawn = 360; dusk = 1080; }
+  return { dawn: timeText(dawn), dusk: timeText(dusk), dawnMinutes: dawn, duskMinutes: dusk };
+}
+/** whether an object is a creature that may be at large in a game's copy: a mob or an npc without a parent (SPEC §5.3) */
+const isAtLarge = (o) => (o.type === "mob" || o.type === "npc") && !o.parent && !o.template;
+/** the mobs and npcs of a game's copy that have no `parent` (SPEC §5.3): their whereabouts are unknown, they are not drawn,
+ *  not a root, not a template, and listed for the GM. Takes the parsed world or what `readWorld` gives; in the order of the objects. */
+export function atLarge(world) {
+  const list = Array.isArray(world?.all) ? world.all : Array.isArray(world?.objects) ? [...resolve(world.objects).values()] : [];
+  return list.filter(isAtLarge);
+}
+
 /** the objects by id, template instances resolved (§11): the template's attributes without
  *  `template` and `id`, then the instance's own, key by key. The first object wins a duplicate id. */
 export function resolve(objects) {
@@ -387,7 +418,12 @@ export function readWorld(doc) {
    *  `lightOnMap(map, level, { day, flags })`: how lit each cell of a level is. See light.js. */
   const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, shapeOf, isGroup, mapOf, placedOn, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
 
-  return { doc, version, byId, get, all, children: (id) => children.get(id) || [], passages, root,
-    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, isUnknown, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
+  /** the day (SPEC §5.2): { dawn, dusk, dawnMinutes, duskMinutes }; and whether the world is a game's copy (§5.3) */
+  const day = dayOf(doc), game = doc.world?.game && typeof doc.world.game === "object" ? doc.world.game : null;
+  /** the mobs and npcs with no parent: only in a game's copy, listed for the GM, never drawn */
+  const loose = all.filter(isAtLarge);
+
+  return { doc, version, day, game, atLarge: loose, byId, get, all, children: (id) => children.get(id) || [], passages, root,
+    ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, isUnknown, placesIn, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
     exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable, lightOf, lightSource, lightOnMap };
 }
