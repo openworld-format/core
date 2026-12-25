@@ -763,6 +763,8 @@ test("moveLog: the title is refused unless the GM asks, a hash is needed, start 
   assert.deepEqual(allowed.play.log, BF_PLAY.log);
   assert.equal(moveLog(BF_PLAY, renamed, { allowTitleChange: true }).error.code, "world", "the new header names a hash");
   assert.equal(moveLog({ ...BF_PLAY, play: "1.0" }, BF, { sha256 }).error.code, "format");
+  assert.equal(moveLog({ ...BF_PLAY, play: "0.4" }, BF, { sha256 }).error.code, "format", "a higher minor is not moved: its unknown actions would be dropped");
+  assert.equal(moveLog({ ...BF_PLAY, play: "0.1" }, BF, { sha256 }).error, undefined);
   assert.equal(moveLog({ ...BF_PLAY, start: "late" }, BF, { sha256 }).error.code, "format");
   assert.equal(moveLog({}, BF, { sha256 }).error.code, "format");
   // `start` and `characters` come along; a character that cannot be added is reported, with no index

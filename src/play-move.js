@@ -23,7 +23,8 @@ export function moveLog(play, world, options = {}) {
   if (!isObj(play) || play.format !== "openworld-play" || !Array.isArray(play.log) || !isObj(play.world))
     return refuse(new PlayError("format", "not a play file: `format`, `world` and `log` are needed", { index: null }));
   const major = /^(\d+)\.(\d+)$/.exec(String(play.play ?? ""));
-  if (!major || major[1] !== PLAY_VERSION.split(".")[0]) return refuse(new PlayError("format", `play ${JSON.stringify(play.play)} is not a version this reads (${PLAY_VERSION})`, { index: null }));
+  const [mine0, mine1] = PLAY_VERSION.split(".");
+  if (!major || major[1] !== mine0 || Number(major[2]) > Number(mine1)) return refuse(new PlayError("format", `play ${JSON.stringify(play.play)} is not a version a log can be moved from (${PLAY_VERSION} and earlier): its actions would be dropped`, { index: null }));
   if (play.world.title !== info.title && options.allowTitleChange !== true)
     return refuse(new PlayError("world", `the log is for ${play.world.title}, this is ${info.title}: a different title is moved only when the GM asks for it`, { index: null }));
   const header = { ...play, play: PLAY_VERSION, world: { title: info.title, version: world.version, sha256: sha } };
