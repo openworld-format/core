@@ -108,13 +108,13 @@ function storyOut(ctx) {
 
 /** 0.8: rooms joined by stairs under one place are on levels of it (SPEC §8.6), from the bottom up */
 function levels(ctx) {
-  const rw = readWorld({ ...ctx.doc, version: "0.8" }), by = view(ctx.doc), split = [];
+  const rw = readWorld({ ...ctx.doc, version: "0.8" }), by = view(ctx.doc), split = [], own = new Map(ctx.doc.objects.map((o) => [o.id, o]));
   for (const P of ctx.doc.objects) {
     if (P.type !== "location" || P.template || P.levels) continue;
     const inferred = rw.inferLevels(P.id);
     if (!inferred || inferred.length < 2) continue;
     P.levels = inferred.map((l, i) => ({ key: `level-${i + 1}`, name: ctx.levelName(i) }));
-    inferred.forEach((l, i) => { for (const id of l.rooms) { const r = ctx.doc.objects.find((o) => o.id === id); if (r) r.level = `level-${i + 1}`; } });
+    inferred.forEach((l, i) => { for (const id of l.rooms) { const r = own.get(id); if (r) r.level = `level-${i + 1}`; } });
     split.push(nameOf(by, by.get(P.id)));
   }
   if (split.length) ctx.notes.push(note("levels-inferred", "Rooms joined by stairs in one place are now on levels of it (version 0.8): {0}. Their levels are named “{1}”, “{2}”…", split.join(", "), ctx.levelName(0), ctx.levelName(1)));
