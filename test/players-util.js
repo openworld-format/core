@@ -97,7 +97,8 @@ export function oracle(doc, state, here) {
 
 /** the paths (see the generator) whose markers never go out; "out" ones go out with a thing that goes out */
 const NEVER = new Set(["notes", "tags", "discovery", "where", "ext", "presence", "creatures", "behavior", "catalog", "role", "goals", "personality", "trigger",
-  "detect", "disarm", "save", "effect", "interactions", "lock", "key", "when", "entries", "travel"]);
+  "detect", "disarm", "save", "effect", "interactions", "lock", "key", "when", "entries", "travel",
+  "variants", "on", "actions", "knows", "may", "if", "check", "then", "fail"]);
 export const decide = (path) => {
   const [type, ...rest] = path.split(".");
   if (path === "id") return "id";
@@ -119,7 +120,7 @@ export const decide = (path) => {
 // ---------- mutations of what the players do not know ----------
 const TEXT_KEYS = new Set(["name", "description", "notes", "tags", "where", "discovery", "ext", "behavior", "creatures", "items", "coins", "container", "content",
   "trigger", "effect", "detect", "disarm", "save", "form", "text", "role", "goals", "personality", "catalog", "offers", "hours", "entries", "interactions", "lock",
-  "length", "conditions", "presence", "when", "travel", "attitude"]);
+  "length", "conditions", "presence", "when", "travel", "attitude", "variants", "on", "actions", "knows", "may", "if", "check", "then", "fail"]);
 const scribble = (v, r) => {
   if (typeof v === "string") return `${v}~${r.int(1000)}`;
   if (typeof v === "number") return v + 1 + r.int(5);

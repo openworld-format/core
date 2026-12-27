@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0 — 2026-12-27
+
+For OWF 0.19 and PLAY 0.4.0.
+
+- `FORMAT_VERSION` is "0.19" and `PLAY_VERSION` "0.4"; the copy's version is the later of the world's and 0.19. Plays of 0.1 to 0.3 are still read exactly as before.
+- Light by day and by night (SPEC §7.8): `readWorld(...).lightHalves(id)` gives `{ day, night }`, each half inherited on its own from the nearest location that gives it (`daylight` is `{ day: bright, night: dark }`). `lightOf(id)` is as before for plain values and `daylight`, and `{ day, night }` when the nearest place that says anything uses the object form. `lightOnMap` and `lightOf` of `openworld-core/play` use the half of the party's time of day; the result of `lightOnMap` has `atPlace(id)`. A reader also has `lightOwn(id, day)` and `lightReach(light)`.
+- `checkStructure(world, error?, warn?)`, a new export of `openworld-core`: rules 26 to 29 of §15.2 and warning 11 of §15.3 (the structure of 0.19 under an older version, ids and types of conditions, effects, triggers and targets, attributes that fit, `fail` next to a `check`, targets in the place, unique action names; an effect that can never apply). Gives `{ errors, warnings }` and calls `error(message)` and `warn(message)` when given, as the validator's `lint` does.
+- `holds(cond, game, party, host)`, `why(...)`, `lightAt(game, party, host)` and `canSee(game, party, host)`, new exports of `openworld-core/play`: conditions (§10.12) with what the format leaves to the host (`canSee`, `carried`, `night`) and the fallback of PLAY §8.4. `why` gives a structured reason.
+- `start(game, happening, { chain, host })` and `next(state, answer, { host })`, new exports of `openworld-core/play`: a pausable runner for PLAY §6.6, pure, with a JSON state. It gives `{ ask }`, `{ write, shows, rolled }`, `{ void }` or `{ done }`, a FIFO queue per chain, all-or-nothing branches, effects that change nothing skipped and impossible ones voiding the branch, `when` triggers on written actions, `enter`, `blocked` and `clock`, and `cause` on the actions it writes. A replay runs no reaction.
+- `view(game, party, { rename, darkvision, carried, canSee, night })`: new optional host inputs; the text of a place is the one its `variants` give for the party; a light `{ day?, night? }` is shown as the level of the party's time; the structure a program runs (`on`, `variants`, `actions`, `knows`, `may`, `when`, `if`, `check`, `then`, `fail`) is never sent. A loot with no parent is not shown. The text of a side with `variants` is resolved and sent as its `description`.
+- PLAY 0.4.0 actions: `cause` on any action (checked, never read); `add-character` takes `ext`; `remove` takes a loot (it loses its `parent`, leaves every `held`, keeps `taken` until a `place`; a gone loot gives no light); parties have `held` and `first` (`split` copies `first`, `held` stays with the party that keeps the id; `join` merges both); `split-group` of a taken loot gives the part `taken` and the held of whoever holds the group; `take` moves a loot from the `held` of the party that held it. `characteristics` and `set-characteristics` are still read and kept on the character, and nothing reads them (the pace comes with `travel`, darkvision and lights from the host). `set-characteristics` now keeps `ext`.
+- An unstated light is at least the carried level in `light`, `can_see` and `lightAt` (never raised only when drawn). A `place` effect of a taken or held loot is never skipped. The `written` actions of a choice are applied by the runner (`game` is the game before them), each with its own `before`. `replay` refuses a play newer than `PLAY_VERSION`, as `moveLog` does.
+- The player-view tests decide the new attributes of the 0.19 schema (all are never sent) and the generated worlds carry a marker in each.
+
 ## 0.15.0 — 2026-12-25
 
 For OWF 0.18 and PLAY 0.3.0.

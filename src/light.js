@@ -33,11 +33,42 @@ export function makeLight(w) {
   const sources = new Map();
 
   /** the `light` (§7.8) a location says, after inheritance: `bright`, `dim`, `dark` or `daylight`; null when it is
-   *  unstated, that is, when no location from it upwards (its group included) says one */
+   *  unstated, that is, when no location from it upwards (its group included) says one. From 0.19 a location may say
+   *  `{ day?, night? }`: when the nearest one that says anything does, the result is `lightHalves(id)`, `{ day, night }`. */
   function lightOf(id) {
     if (!w.from015) return null;
-    for (const o of w.up(id)) if (o.type === "location" && STATED.has(o.light)) return o.light;
+    for (const o of w.up(id)) {
+      if (o.type !== "location") continue;
+      if (STATED.has(o.light)) return o.light;
+      if (halvesOf(o.light)) return lightHalves(id);
+    }
     return null;
+  }
+
+  /** `{ day, night }` of a `light` that is an object (§7.8, from 0.19): each a level or undefined; null when it is not one that says a half */
+  function halvesOf(l) {
+    if (!l || typeof l !== "object" || Array.isArray(l)) return null;
+    const day = Object.hasOwn(RANK, l.day) ? l.day : undefined, night = Object.hasOwn(RANK, l.night) ? l.night : undefined;
+    return day || night ? { day, night } : null;
+  }
+  /** what one location says for one half of the day: a level, or undefined when it says nothing for it */
+  const halfOf = (l, half) => {
+    if (typeof l === "string" && STATED.has(l)) return l === "daylight" ? (half === "day" ? "bright" : "dark") : l;
+    return halvesOf(l)?.[half];
+  };
+  /** the light of a place for the day and for the night (§7.8, from 0.19): `{ day, night }`, each `bright`, `dim`, `dark` or null
+   *  when no location from it upwards says that half. The two halves are inherited each on its own. */
+  function lightHalves(id) {
+    const out = { day: null, night: null };
+    if (!w.from015) return out;
+    for (const half of ["day", "night"]) {
+      for (const o of w.up(id)) {
+        if (o.type !== "location") continue;
+        const v = halfOf(o.light, half);
+        if (v) { out[half] = v; break; }
+      }
+    }
+    return out;
   }
 
   /** a light source (§10.11): { source, bright, dim, unit, lit, fixed } with the usual reaches applied and both reaches in
@@ -236,6 +267,13 @@ export function makeLight(w) {
     return true;
   }
 
+  /** the own level of a place for a party's time of day (`day`: true by day, false by night, else unknown): its half of the light (§7.8, PLAY.md §8.4),
+   *  or, with no party (or a place whose two halves differ), the level when both halves agree; -1 when unstated */
+  function ownLevel(id, day) {
+    const h = lightHalves(id), l = day === true ? h.day : day === false ? h.night : h.day === h.night ? h.day : null;
+    return l ? RANK[l] : -1;
+  }
+
   /** the plan: the cells of level `level` of map `mapId` with how lit each is, from what `state` says.
    *  See the README for the shape of `state` and of the result. Null when the map is unknown. */
   function lightOnMap(mapId, level, state) {
@@ -243,12 +281,10 @@ export function makeLight(w) {
     if (!M) return null;
     const lv = level === undefined ? (Array.isArray(w.get(M).levels) ? w.get(M).levels[0]?.key ?? null : null) : level;
     const m = plan.mapOn(M, lv), flag = reader(state?.flags), n = m.n;
-    const day = state?.day === true ? "bright" : state?.day === false ? "dark" : null;
-    // the cell's own level, by its location: -1 when unstated
     const ownOf = new Map(), own = new Int8Array(n);
     for (let i = 0; i < n; i++) {
       const h = m.holder[i];
-      if (!ownOf.has(h)) { const l = lightOf(h); ownOf.set(h, l === "daylight" ? (day ? RANK[day] : -1) : l ? RANK[l] : -1); }
+      if (!ownOf.has(h)) ownOf.set(h, ownLevel(h, state?.day));
       own[i] = ownOf.get(h);
     }
     const level_ = Int8Array.from(own), used = [];
@@ -337,10 +373,15 @@ export function makeLight(w) {
       }
     }
     const cells = Array.from({ length: n }, (_, i) => ({ x: m.x[i], y: m.y[i], id: m.holder[i], own: own[i] < 0 ? null : LEVELS[own[i]], light: level_[i] < 0 ? null : LEVELS[level_[i]] }));
-    return { map: M, level: lv, spreads, cells, sources: used, truncated, skipped, work: ctx.work, at: (x, y) => { const i = m.index.get(`${x},${y}`); return i === undefined ? null : cells[i].light; } };
+    // the light at the middle cell of a place (PLAY.md §8.4); null when the place has no cell on this level or is unstated
+    const atPlace = (id) => {
+      const held = m.byHolder.get(id);
+      return held?.length ? cells[plan.middle(m, held, false, id, true)].light : null;
+    };
+    return { map: M, level: lv, spreads, cells, sources: used, truncated, skipped, work: ctx.work, at: (x, y) => { const i = m.index.get(`${x},${y}`); return i === undefined ? null : cells[i].light; }, atPlace };
   }
 
-  return { lightOf, lightSource, lightOnMap };
+  return { lightOf, lightHalves, lightSource, lightOnMap, ownLevel, lightReach: reachesOf };
 }
 
 /** whether two closed segments have a point in common (the second is a closed side) */

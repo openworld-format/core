@@ -57,7 +57,8 @@ test("a play for another world, a wrong hash, or an unknown version is not repla
   assert.equal(replay({ ...w, version: "0.16" }, p).error.code, "world");
   assert.equal(replay({ ...w, world: { ...w.world, title: "Other" } }, p).error.code, "world");
   assert.equal(replay(w, { ...p, play: "1.0" }).error.code, "format");
-  assert.equal(replay(w, { ...p, play: "0.4" }).error, undefined, "a higher minor is read");
+  assert.equal(replay(w, { ...p, play: "0.5" }).error.code, "format", "a play newer than PLAY_VERSION is refused, as moveLog does");
+  assert.equal(replay(w, { ...p, play: "0.4" }).error, undefined);
   assert.equal(replay(w, p, { sha256: ZERO }).world, null);
   assert.equal(replay(w, { ...p, log: [...p.log, { do: "dance", party: "company" }] }).error.index, 14, "an action of a later version stops the replay");
 });
@@ -188,7 +189,7 @@ test("creatures: kill, revive, attitude, capture, release, place, remove, add", 
   assert.deepEqual(atLarge(g.world).map((o) => o.id), ["ann"]);
   assert.deepEqual(atLarge(readWorld(g.world)).map((o) => o.id), ["ann"]);
   assert.equal(readWorld(g.world).root.id, "m", "an npc without a parent is not a root");
-  bad(g, P({ do: "remove", object: "coffer" }), "wrong-type");
+  bad(g, P({ do: "remove", object: "door" }), "wrong-type");
   bad(g, P({ do: "place", object: "ann", parent: "ann" }), "field");
   bad(g, P({ do: "place", object: "guard", parent: "beyond" }), "wrong-type");
   bad(g, P({ do: "place", object: "wolf-t", parent: "guard" }), "wrong-type");
@@ -499,7 +500,7 @@ test("a world before 0.4 keeps its doors open and its places bounded in the copy
   w.objects.find((o) => o.id === "door").nature = "door";
   w.objects.find((o) => o.id === "m").bounded = false;
   const g = gameOf(START, w);
-  assert.equal(g.world.version, "0.18");
+  assert.equal(g.world.version, "0.19");
   assert.equal(objectOf(g, "door").closure, "open");
   assert.equal(objectOf(g, "locked-door").closure, "locked");
   assert.equal(objectOf(g, "m").bounded, true);
@@ -763,7 +764,7 @@ test("moveLog: the title is refused unless the GM asks, a hash is needed, start 
   assert.deepEqual(allowed.play.log, BF_PLAY.log);
   assert.equal(moveLog(BF_PLAY, renamed, { allowTitleChange: true }).error.code, "world", "the new header names a hash");
   assert.equal(moveLog({ ...BF_PLAY, play: "1.0" }, BF, { sha256 }).error.code, "format");
-  assert.equal(moveLog({ ...BF_PLAY, play: "0.4" }, BF, { sha256 }).error.code, "format", "a higher minor is not moved: its unknown actions would be dropped");
+  assert.equal(moveLog({ ...BF_PLAY, play: "0.5" }, BF, { sha256 }).error.code, "format", "a higher minor is not moved: its unknown actions would be dropped");
   assert.equal(moveLog({ ...BF_PLAY, play: "0.1" }, BF, { sha256 }).error, undefined);
   assert.equal(moveLog({ ...BF_PLAY, start: "late" }, BF, { sha256 }).error.code, "format");
   assert.equal(moveLog({}, BF, { sha256 }).error.code, "format");

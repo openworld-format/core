@@ -144,7 +144,8 @@ export function playersSee(doc, state, options = {}) { return build(doc, state, 
  */
 export function viewOf(doc, view, options = {}) {
   const set = (v) => new Set(Array.isArray(v) ? v : v instanceof Set ? [...v] : []);
-  const P = { found: set(view.found), seen: set(view.seen), given: set(view.given), night: view.night === true };
+  const P = { found: set(view.found), seen: set(view.seen), given: set(view.given), night: view.night === true,
+    texts: isObj(view.texts) ? new Map(Object.entries(view.texts)) : new Map() }; // `texts`: the text of a place for the party, its variants resolved (SPEC §10.18)
   const r = build(doc, { visited: Array.isArray(view.visited) ? view.visited : [] }, { rename: options.rename, here: view.place }, false, P);
   return { world: r.world, here: r.here, visited: r.state.visited, night: P.night };
 }
@@ -486,12 +487,17 @@ function build(doc, state, options, idsOnly, P = null) {
     const p = sentPassage.has(id) ? get(id) : null;
     return !!p && ["a", "b"].some((e) => p[e] === o.id && endKnown(p, e));
   };
+  /** a location's `light`: a plain value or `daylight` as written; in a party's view an object `{ day?, night? }` becomes the level of the party's time of day */
+  const lightFor = (o) => {
+    if (LIGHTS.has(o.light)) return o.light;
+    return P && isObj(o.light) ? rd.lightHalves(o.id)[P.night ? "night" : "day"] ?? undefined : undefined;
+  };
   const placeOut = (o) => {
     const full = K.has(o.id);
     const secret = o.visibility === "dm-only" || (!full && o.visibility === "hidden");
     const parent = get(o.parent)?.type === "location" ? rn(o.parent) : undefined;
     const group = o.group === true ? true : undefined;
-    const common = [["access", ACCESS.has(o.access) ? o.access : undefined], ["light", LIGHTS.has(o.light) ? o.light : undefined]];
+    const common = [["access", ACCESS.has(o.access) ? o.access : undefined], ["light", lightFor(o)]];
     const frame = [["bounded", typeof o.bounded === "boolean" ? o.bounded : undefined], ["group", group], ["grid", gridOut(o.grid)],
       ["orientation", orientationOut(o.orientation)], ["surface", surfaceOut(o.surface)]];
     if (!full) {
@@ -522,7 +528,7 @@ function build(doc, state, options, idsOnly, P = null) {
     const shape = typeof shapeIn === "string" ? cleanShape(shapeIn, legend, terrain, legendIn) : undefined;
     const origin = isObj(o.origin) && nat(o.origin.x) !== undefined && nat(o.origin.y) !== undefined ? { x: o.origin.x, y: o.origin.y } : undefined;
     return pack([["id", rn(o.id)], ["type", "location"], ["name", secret ? undefined : text(o.name)], ["parent", parent],
-      ["description", secret ? undefined : description(o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
+      ["description", secret ? undefined : description(P?.texts.has(o.id) ? P.texts.get(o.id) : o.description)], ...common, ["conditions", texts(o.conditions)], ["ground", groundOut(o.ground)],
       ["site", SITES.has(o.site) ? o.site : undefined], ...frame, ["shape", shape],
       ["legend", shape !== undefined && Object.keys(legend).length ? legend : undefined],
       ["terrain", shape !== undefined && Object.keys(terrain).length ? terrain : undefined],
@@ -534,7 +540,9 @@ function build(doc, state, options, idsOnly, P = null) {
   const sideOut = (p, end) => {
     if (!endKnown(p, end)) return undefined; // an end that does not count: nothing of its side
     const direction = rd.direction(rd.get(p.id), end);
-    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined]]);
+    // the text of a side with `variants`, resolved for the party (SPEC §10.18, PLAY.md §9); the author's own description is never sent
+    const resolved = P?.texts.get(`${p.id}:${end}`);
+    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined], ["description", description(resolved)]]);
     return Object.keys(out).length ? out : undefined;
   };
   const closureOf = (p) => {

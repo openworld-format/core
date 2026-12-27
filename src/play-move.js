@@ -1,7 +1,7 @@
 // OpenWorld Core: moving a log to another file of the world (PLAY.md §3.1).
 import { worldHash } from "./sha256.js";
 import { isObj, PlayError } from "./play-core.js";
-import { apply, replay, PLAY_VERSION } from "./play-actions.js";
+import { apply, replay, PLAY_VERSION, characterAction } from "./play-actions.js";
 
 /**
  * Move a play file to another file of the world, when the GM asks for it (PLAY.md §3.1): `moveLog(play, world, { sha256, bytes, allowTitleChange, validateObject })`.
@@ -33,7 +33,7 @@ export function moveLog(play, world, options = {}) {
   if (game.error) return refuse(game.error);
   const characters = [], dropped = [];
   for (const [i, c] of (Array.isArray(play.characters) ? play.characters : []).entries()) {
-    const r = apply(game, { do: "add-character", character: c?.id, name: c?.name, ...(c?.characteristics !== undefined ? { characteristics: c.characteristics } : {}) }, options);
+    const r = apply(game, characterAction(c), options);
     if (r.error) dropped.push({ index: null, action: structuredClone(c), code: r.error.code, message: `characters[${i}]: ${r.error.reason}` });
     else { game = r.game; characters.push(structuredClone(c)); }
   }
