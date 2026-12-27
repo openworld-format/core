@@ -164,7 +164,7 @@ test("a world with no version is taken for 0.1, and ids and unknown fields are k
 const schema = fixture("world.schema.json");
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 const valid = ajv.compile(schema);
-const FIXTURES = ["brackenford.owf.gz", "morgansfort.owf.gz", "crypt.owf"];
+const FIXTURES = ["brackenford-0.18.owf.gz", "brackenford.owf.gz", "morgansfort.owf.gz", "crypt.owf"];
 
 for (const name of FIXTURES) {
   for (const from of [null, "0.3", "0.7", "0.11", "0.17"]) {
