@@ -133,17 +133,57 @@ test("0.10: bounded false is written true, as it was read", () => {
   assert.deepEqual(r.notes[1], { code: "bounded-written", args: [1, "0.9"], text: "1 places said “not bounded”, which version 0.9 ignored: written as bounded, as it meant." });
 });
 
-test("0.11: places of difficult ground are counted in a note, and nothing is rewritten", () => {
-  const objects = [{ id: "a", type: "location", ground: "forest" }, { id: "b", type: "location", ground: "grass" }, { id: "c", type: "location", ground: "marsh" }];
+test("0.11: places of difficult ground and of water are counted apart, and nothing is rewritten", () => {
+  const objects = [{ id: "a", type: "location", ground: "forest" }, { id: "b", type: "location", ground: "grass" }, { id: "c", type: "location", ground: "marsh" }, { id: "w", type: "location", ground: "water" }];
   const r = upgrade(world("0.10", objects));
   assert.deepEqual(r.world.objects, objects);
+  assert.deepEqual(codes(r), ["version", "ground-moves", "ground-swim"]);
   assert.deepEqual(r.notes[1].args, [2]);
-  assert.equal(r.notes[1].code, "ground-moves");
+  assert.deepEqual(r.notes[2].args, [1]);
+  assert.match(r.notes[2].text, /1 places of water now need swimming/);
 });
 
-test("0.12 to 0.19 need no rewrite: only the version changes", () => {
+test("0.12: a passage that a written direction now puts on a side is named, and nothing is rewritten", () => {
+  const objects = [
+    { id: "r", type: "location", shape: "...\n.D.\n...", legend: { D: "d" } }, { id: "r2", type: "location", parent: "r" },
+    { id: "d", type: "passage", name: "Mouth", nature: "door", closure: "open", a: "r", b: "r2", side_a: { direction: "e" } }];
+  const r = upgrade(world("0.11", objects));
+  assert.deepEqual(r.world.objects, objects);
+  assert.deepEqual(r.notes[1].code, "direction-picks-side");
+  assert.deepEqual(r.notes[1].args, ["Mouth"]);
+  assert.deepEqual(codes(upgrade(world("0.12", objects))), ["version"]);
+});
+
+test("0.12: a door on the edge of the plan is drawn as before and needs no note", () => {
+  const r = upgrade(world("0.11", [
+    { id: "r", type: "location", shape: ".D.", legend: { D: "d" } }, { id: "r2", type: "location", parent: "r" },
+    { id: "d", type: "passage", nature: "door", closure: "open", a: "r", b: "r2", side_a: { direction: "n" } }]));
+  assert.deepEqual(codes(r), ["version"]);
+});
+
+test("0.8: a place no passage reaches, under a place entered only by passages, is named", () => {
+  const objects = [{ id: "v", type: "location", access: "passages" }, { id: "a", type: "location", parent: "v" }, { id: "b", name: "Lost room", type: "location", parent: "v" },
+    { id: "p", type: "passage", nature: "path", a: "a", b: "a" }];
+  const r = upgrade(world("0.7", objects));
+  assert.deepEqual(r.world.objects, objects);
+  const n = r.notes.find((x) => x.code === "unreachable");
+  assert.deepEqual(n.args, ["Lost room"]);
+  assert.deepEqual(codes(upgrade(world("0.8", objects))), ["version"]);
+});
+
+test("0.18: a captured mob that carries loot is named", () => {
+  const objects = [{ id: "a", type: "location" }, { id: "m", type: "mob", parent: "a", captured: true, name: "Bandits" }, { id: "l", type: "loot", parent: "m" },
+    { id: "m2", type: "mob", parent: "a", captured: true }, { id: "m3", type: "mob", parent: "a", name: "Free", alive: true }, { id: "l3", type: "loot", parent: "m3" }];
+  const r = upgrade(world("0.17", objects));
+  assert.deepEqual(r.world.objects, objects);
+  assert.deepEqual(codes(r), ["version", "captured-loot"]);
+  assert.deepEqual(r.notes[1].args, ["Bandits"]);
+  assert.deepEqual(codes(upgrade(world("0.18", objects))), ["version"]);
+});
+
+test("0.13 to 0.19 need no rewrite: only the version changes", () => {
   const objects = [{ id: "r", type: "location", group: true }, { id: "p", type: "location", parent: "r", light: "dim", future: 1 }];
-  for (const v of ["0.12", "0.14", "0.16", "0.18"]) {
+  for (const v of ["0.12", "0.13", "0.14", "0.16", "0.18"]) {
     const r = upgrade(world(v, objects));
     assert.deepEqual(r.world.objects, objects);
     assert.deepEqual(codes(r), ["version"]);
@@ -174,7 +214,7 @@ for (const name of FIXTURES) {
       const r = upgrade(doc);
       assert.equal(r.world.version, "0.19");
       assert.ok(valid(r.world), JSON.stringify(valid.errors?.slice(0, 3)));
-      assert.deepEqual(r.world.objects.length + (r.story?.objects.length ?? 0) >= doc.objects.length, true);
+      assert.equal(r.world.objects.length + (r.story?.objects.length ?? 0), doc.objects.length);
       assert.deepEqual(new Set(r.world.objects.map((o) => o.id)).size, r.world.objects.length);
     });
   }
