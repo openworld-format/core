@@ -53,6 +53,7 @@ export function view(game, party, options = {}) {
   const host = hostOf(game, options), reader = readerOf(game);
   const texts = {};
   for (const o of reader.all) if (o.type === "location" && Array.isArray(o.variants)) texts[o.id] = textOf(o, o.description, game, p, host);
+  for (const o of reader.all) if (o.type === "passage") for (const e of ["a", "b"]) if (Array.isArray(o[`side_${e}`]?.variants)) texts[`${o.id}:${e}`] = textOf(o[`side_${e}`], o[`side_${e}`].description, game, p, host);
   const r = viewOf(game.world, { visited: p.visited, place: p.place, found: p.found, seen: p.seen, given: p.given, night, texts }, options);
   return { ...r, party: p.id };
 }

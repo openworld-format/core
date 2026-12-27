@@ -167,5 +167,4 @@ export function lightOf(game, party, carried = [], options = {}) {
   return reader.lightOnMap(map, level, { flags, day: p ? !isNight(game, p) : undefined, carried: p ? (carried || []).map((c) => ({ ...c, place: p.place })) : [] });
 }
 
-
 export { tidy };

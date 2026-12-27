@@ -38,7 +38,7 @@ function carriedOf(host, party) {
  * The literal light at a party's place (PLAY.md §8.4): `dark`, `dim`, `bright`, or null when it is unstated. At the middle cell of the place when it
  * has cells, with the sources that burn and the lights the host says the party carries (`host.carried(party)`: a list of `{ source?, bright?, dim?, unit? }`,
  * a level, or true for a light that lights the place bright); a place with no cells has its own light for the party's time, raised by the carried lights.
- * An unstated light stays unstated whatever is carried.
+ * An unstated light is at least the level of what is carried; with nothing carried it stays unstated (null).
  */
 export function lightAt(game, party, host = {}) {
   const p = asParty(game, party), reader = readerOf(game), { list, level } = carriedOf(host, p);
@@ -46,16 +46,15 @@ export function lightAt(game, party, host = {}) {
   let at = res?.atPlace ? res.atPlace(p.place) : null;
   if (!at) {
     const night = typeof host.night === "boolean" ? host.night : isNight(game, p);
-    const own = reader.lightHalves(p.place)[night ? "night" : "day"];
-    at = own && raise(own, list.map((c) => reader.lightReach(c)).filter(Boolean));
+    at = raise(reader.lightHalves(p.place)[night ? "night" : "day"], list.map((c) => reader.lightReach(c)).filter(Boolean));
   }
-  return at && level && RANK[level] > RANK[at] ? level : at;
+  return level && (at === null || RANK[level] > RANK[at]) ? level : at;
 }
-/** a level raised by lights with reaches: bright for one that reaches (above 0) as bright, dim for one that reaches as dim */
+/** a level (or null, unstated) raised by lights with reaches: bright for one that reaches as bright, dim for one that reaches as dim; an unstated place with a light is at least that */
 function raise(level, reaches) {
-  let best = RANK[level];
+  let best = level ? RANK[level] : -1;
   for (const r of reaches) best = Math.max(best, r.bright > 0 ? 2 : r.dim > 0 ? 1 : 0);
-  return Object.keys(RANK)[best];
+  return best < 0 ? null : Object.keys(RANK)[best];
 }
 
 /** whether at least one character of the party can see at its place (SPEC §10.12): the host's word, else the fallback on the light (PLAY.md §8.4) */

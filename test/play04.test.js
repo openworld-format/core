@@ -72,7 +72,7 @@ test("remove on a loot: gone, no light, leaves held, keeps taken until a place b
   assert.equal(apply(g, P({ do: "remove", object: "door" })).error.code, "wrong-type");
 });
 
-test("held: take moves between parties, place leaves it, split copies and join merges", () => {
+test("held: take moves between parties, place leaves it, split leaves it, join merges", () => {
   let g = gameOf();
   g = ok(g, P({ do: "go", to: "beyond", minutes: 0 }));
   g = ok(g, P({ do: "take", loot: "hoard" }));
@@ -83,9 +83,11 @@ test("held: take moves between parties, place leaves it, split copies and join m
   assert.deepEqual(g.parties[1].held, ["hidden-chest"]);
   g = ok(g, P({ do: "take", loot: "hoard" }));
   const s = ok(g, P({ do: "split", new: "half", characters: ["bram"] }));
-  assert.deepEqual(s.parties.find((p) => p.id === "half").held, ["hoard"], "copied");
+  assert.deepEqual(s.parties.find((p) => p.id === "half").held, [], "held stays with the party that keeps the id");
+  assert.deepEqual(s.parties.find((p) => p.id === "company").held, ["hoard"]);
   const j = ok(ok(s, { do: "take", party: "half", loot: "coffer" }), P({ do: "join", with: "half" }));
   assert.deepEqual(j.parties.find((p) => p.id === "company").held.sort(), ["coffer", "hoard"], "merged");
+  assert.deepEqual(s.parties.find((p) => p.id === "half").first, s.parties.find((p) => p.id === "company").first, "first is copied");
 });
 
 test("first: the locations a party is on its first visit to", () => {
@@ -102,4 +104,13 @@ test("first: the locations a party is on its first visit to", () => {
   assert.ok(w);
   const j = ok(ok(gameOf(), { do: "go", party: "scouts", to: "guard", minutes: 0 }), P({ do: "join", with: "scouts" }));
   assert.deepEqual(j.parties[0].first, ["guard", "m"]);
+});
+
+test("split-group of a taken loot: the part is taken and held by whoever holds the group", () => {
+  let g = ok(gameOf(), P({ do: "go", to: "beyond", minutes: 0 }));
+  g = ok(g, P({ do: "take", loot: "hoard" }));
+  g = ok(g, P({ do: "split-group", group: "hoard", new: "hoard-2", entries: [{ name: "Cup", n: 1 }] }));
+  assert.equal(objectOf(g, "hoard-2").taken, true);
+  assert.deepEqual(g.parties[0].held, ["hoard", "hoard-2"]);
+  assert.deepEqual(g.parties[1].held, []);
 });

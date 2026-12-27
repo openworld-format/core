@@ -80,3 +80,24 @@ test("a party's light on a plan uses its own half", () => {
   assert.equal(lightOf(g(0), "p").cells[0].light, "bright", "06:00");
   assert.equal(lightOf(g(13 * 60), "p").cells[0].light, "dim", "19:00");
 });
+
+test("the text of a side of a passage is resolved for the party too", () => {
+  let g = crypt();
+  const side = (v) => v.world.objects.find((o) => o.id === "vault-door").side_a;
+  assert.equal(side(view(g, "crew")).description, "The iron door is bolted from the other side.");
+  g = act(g, { do: "unlock", passage: "vault-door" });
+  assert.equal(side(view(g, "crew")).description, "The iron door stands free of its bolt.");
+  assert.ok(!JSON.stringify(view(g, "crew")).includes("A door of iron bars"), "the author's description is not sent");
+});
+
+test("an unstated place with a carried light is at least that light (the crypt's vault with a torch)", async () => {
+  const { holds, why } = await import("../src/play.js");
+  const g = act(crypt(), { do: "go", to: "vault" });
+  assert.equal(holds({ can_see: true }, g, "crew"), false, "unstated, nothing carried");
+  assert.equal(holds({ light: ["dim", "bright"] }, g, "crew"), false);
+  const torch = { carried: () => [{ source: "torch" }] };
+  assert.equal(holds({ light: "bright" }, g, "crew", torch), true);
+  assert.equal(holds({ can_see: true }, g, "crew", torch), true);
+  assert.equal(why({ can_see: true }, g, "crew", { carried: () => "dim" }), null);
+  assert.match(place(view(g, "crew", torch), "vault").description, /small vault/);
+});

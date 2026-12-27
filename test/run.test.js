@@ -150,3 +150,35 @@ test("an unknown choice or happening is a PlayError value", () => {
   assert.equal(start(crypt(), { nonsense: 1 }).error.code, "field");
   assert.equal(start(crypt(), { action: { do: "go", party: "crew", to: "ossuary" } }).error.code, "field");
 });
+
+test("place of a loot that is taken or held is a change, even to where it lies", () => {
+  const w = structuredClone(CRYPT);
+  w.objects.find((o) => o.id === "lever").actions[1].then.push({ do: "place", object: "lost-purse", parent: "hall" });
+  w.objects.find((o) => o.id === "vault-door").closure = "closed";
+  const only = (g) => run(start(g, { choice: { party: "crew", object: "lever", action: "Push the lever back" } })).writes.map((a) => a.do);
+  assert.deepEqual(only(crypt(undefined, w)), ["lock"], "an untaken loot that lies there already: nothing to do");
+  const taken = act(crypt(undefined, w), { do: "take", loot: "lost-purse" });
+  assert.deepEqual(only(taken), ["lock", "place"], "a taken one is put back");
+});
+
+test("actions written before a choice are applied in order, each with its own before", () => {
+  const w = structuredClone(CRYPT);
+  w.objects.find((o) => o.id === "ogre-wakes").when = { do: "enter", place: "hall" };
+  const wait = structuredClone(w);
+  wait.objects.push({ id: "bell", type: "event", parent: "hall", repeat: "each", when: { do: "clock", after: 10 }, then: [{ do: "show", text: "ding" }] });
+  // the party has been waiting 15 minutes already: a further wait must not fire the clock trigger again
+  let g = act(crypt(undefined, wait), { do: "wait", minutes: 15 });
+  const first = start(g, { choice: { party: "crew", on: "rest" }, written: [{ do: "wait", minutes: 5 }] });
+  assert.ok(!first.error, first.error?.reason);
+  assert.equal(first.state.game.parties[0].clock, 20);
+  const o = run(first, [{ die: 6 }]);
+  assert.ok(!o.shows.includes("ding"), "the clock was past 10 before the wait");
+  // from a clock before the trigger it does fire
+  const fresh = run(start(crypt(undefined, wait), { choice: { party: "crew", on: "rest" }, written: [{ do: "wait", minutes: 12 }] }), [{ die: 6 }]);
+  assert.ok(fresh.shows.includes("ding"));
+  // a go to a place the party already occupies raises no enter
+  const g2 = crypt(undefined, w);
+  const inHall = start(g2, { choice: { party: "crew", on: "listen" }, written: [{ do: "go", to: "hall" }] });
+  assert.ok(!inHall.error);
+  assert.equal(inHall.state.queue.concat(inHall.state.ran.map((key) => ({ key }))).some((i) => i.key === "event:crypt-groan"), false, "no enter of the hall");
+});

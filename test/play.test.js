@@ -57,7 +57,8 @@ test("a play for another world, a wrong hash, or an unknown version is not repla
   assert.equal(replay({ ...w, version: "0.16" }, p).error.code, "world");
   assert.equal(replay({ ...w, world: { ...w.world, title: "Other" } }, p).error.code, "world");
   assert.equal(replay(w, { ...p, play: "1.0" }).error.code, "format");
-  assert.equal(replay(w, { ...p, play: "0.5" }).error, undefined, "a higher minor is read");
+  assert.equal(replay(w, { ...p, play: "0.5" }).error.code, "format", "a play newer than PLAY_VERSION is refused, as moveLog does");
+  assert.equal(replay(w, { ...p, play: "0.4" }).error, undefined);
   assert.equal(replay(w, p, { sha256: ZERO }).world, null);
   assert.equal(replay(w, { ...p, log: [...p.log, { do: "dance", party: "company" }] }).error.index, 14, "an action of a later version stops the replay");
 });

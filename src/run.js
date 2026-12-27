@@ -84,7 +84,7 @@ const enqueue = (state, items) => {
  *  - `{ blocked: { party, passage } }`: the party tried a passage and cannot pass it.
  *  - `{ choice: { party, on, target?, place? } }` (a search, listen, rest or look: `on`), `{ choice: { party, object, action } }` (a fixture
  *    action) or `{ choice: { party, object, may } }` (an npc's `may`); `written` holds the actions the host wrote first (the `wait` and `find`
- *    of a search), whose reactions go first.
+ *    of a search): `game` is then the game BEFORE them, the runner applies them in order (so each knows its own `before`) and their reactions go first.
  * `options`: `{ chain, host }`: `chain` the id the actions' `cause` carries (unique in the log), `host` as for `holds`.
  * Gives `{ state, ask }`, `{ state, write, shows }`, `{ state, void }` or `{ state, done: true }` (see `next`); a PlayError for a bad happening.
  */
@@ -93,15 +93,27 @@ export function start(game, happening, options = {}) {
   try {
     if (!isObj(happening)) fail("field", "a happening is an object");
     if (!isId(state.chain)) fail("field", "`chain` must be an id");
+    if (happening.choice) writtenFirst(state, happening.choice, happening.written ?? []);
     enqueue(state, itemsOfHappening(state.game, happening));
   } catch (e) { if (e instanceof PlayError) return { state, error: e }; throw e; }
   return advance(state, undefined, options.host);
+}
+/** the actions the host wrote before a choice (the `wait` and `find`s of a search) are applied to the game, in order, and their reactions go first */
+function writtenFirst(state, choice, written) {
+  for (const w of written) {
+    const a = { party: choice.party, ...w }, p = partyIn(state.game, a.party);
+    const before = p ? { place: p.place, clock: p.clock } : null;
+    const res = apply(state.game, a);
+    if (res.error) throw res.error;
+    state.game = res.game;
+    enqueue(state, itemsOfAction(state.game, a, before, false));
+  }
 }
 function itemsOfHappening(game, h) {
   if (h.action && ["go", "wait"].includes(h.action.do) && !h.before) fail("field", `a ${h.action.do} needs \`before\`: { place, clock } of its party before it`);
   if (h.action) return itemsOfAction(game, h.action, h.before ?? null, false);
   if (h.blocked) return answering(game, { do: "blocked", passage: h.blocked.passage, party: h.blocked.party });
-  if (h.choice) return [...(h.written ?? []).flatMap((a) => itemsOfAction(game, { party: h.choice.party, ...a }, null, false)), ...itemsOfChoice(game, h.choice)];
+  if (h.choice) return itemsOfChoice(game, h.choice);
   return fail("field", "a happening is `action`, `blocked` or `choice`");
 }
 
@@ -198,25 +210,37 @@ function effectStep(state, run, e) {
 const closureOf = (o) => o.closure ?? (CLOSED_BY_DEFAULT.has(o.nature) ? "closed" : "open");
 /** "skip" when the effect changes nothing, a reason when it is impossible, else null (it applies, or `apply` will say) */
 function verdict(game, a) {
-  const p = partyIn(game, a.party), g = readerOf(game).get.bind(readerOf(game));
-  const of = (id) => g(id);
-  const skip = (cond) => (cond ? "skip" : null);
-  switch (a.do) {
-    case "open": case "close": case "lock": case "unlock": return passageVerdict(a, of(a.passage));
-    case "light": case "put-out": return isObj(of(a.source)?.light) && of(a.source).light.fixed !== true ? skip((of(a.source).light.lit !== false) === (a.do === "light")) : null;
-    case "take": return takeVerdict(game, p, a);
-    case "trigger": case "disarm": return of(a.trap)?.type === "trap" ? skip(of(a.trap).armed === false) : null;
-    case "arm": return of(a.trap)?.type === "trap" ? skip(of(a.trap).armed !== false) : null;
-    case "happen": return of(a.event)?.type === "event" ? skip((of(a.event).repeat ?? "once") === "once" && of(a.event).happened === true) : null;
-    case "find": return skip(p.found.includes(a.side ? `${a.target}:${a.side}` : a.target) && g(a.target)?.type !== "location");
-    case "see": return skip(p.seen.includes(a.target) && ["clue", "location"].includes(g(a.target)?.type));
-    case "give": return skip(p.given.includes(a.document) && g(a.document)?.type === "document");
-    case "go": return skip(a.to === p.place && !(a.minutes > 0));
-    case "remove": return ["mob", "npc", "loot"].includes(of(a.object)?.type) ? skip(!of(a.object).parent) : null;
-    case "place": return skip(!!of(a.object) && of(a.object).parent === a.parent && !["location", "passage"].includes(of(a.object).type) && !of(a.object).template);
-    default: return creatureVerdict(a, of(a.target));
-  }
+  const p = partyIn(game, a.party), reader = readerOf(game);
+  const fn = Object.hasOwn(VERDICTS, a.do) ? VERDICTS[a.do] : null;
+  return fn ? fn({ game, p, a, get: reader.get }) : creatureVerdict(a, reader.get(a.target));
 }
+const skip = (cond) => (cond ? "skip" : null);
+const lightVerdict = ({ a, get }) => {
+  const l = get(a.source)?.light;
+  return isObj(l) && l.fixed !== true ? skip((l.lit !== false) === (a.do === "light")) : null;
+};
+const trapVerdict = (isSet) => ({ a, get }) => (get(a.trap)?.type === "trap" ? skip((get(a.trap).armed !== false) === isSet) : null);
+/** whether a loot is taken or held by a party: a `place` of it is then a change, even to where it lies */
+const heldOrTaken = (game, o) => o.taken === true || game.parties.some((x) => x.held.includes(o.id));
+const placeVerdict = ({ game, a, get }) => {
+  const o = get(a.object);
+  const movable = !!o && !["location", "passage"].includes(o.type) && !o.template;
+  return skip(movable && o.parent === a.parent && !(o.type === "loot" && heldOrTaken(game, o)));
+};
+const VERDICTS = {
+  open: ({ a, get }) => passageVerdict(a, get(a.passage)), close: ({ a, get }) => passageVerdict(a, get(a.passage)),
+  lock: ({ a, get }) => passageVerdict(a, get(a.passage)), unlock: ({ a, get }) => passageVerdict(a, get(a.passage)),
+  light: lightVerdict, "put-out": lightVerdict,
+  take: ({ game, p, a }) => takeVerdict(game, p, a),
+  trigger: trapVerdict(false), disarm: trapVerdict(false), arm: trapVerdict(true),
+  happen: ({ a, get }) => (get(a.event)?.type === "event" ? skip((get(a.event).repeat ?? "once") === "once" && get(a.event).happened === true) : null),
+  find: ({ p, a, get }) => skip(p.found.includes(a.side ? `${a.target}:${a.side}` : a.target) && get(a.target)?.type !== "location"),
+  see: ({ p, a, get }) => skip(p.seen.includes(a.target) && ["clue", "location"].includes(get(a.target)?.type)),
+  give: ({ p, a, get }) => skip(p.given.includes(a.document) && get(a.document)?.type === "document"),
+  go: ({ p, a }) => skip(a.to === p.place && !(a.minutes > 0)),
+  remove: ({ a, get }) => (["mob", "npc", "loot"].includes(get(a.object)?.type) ? skip(!get(a.object).parent) : null),
+  place: placeVerdict,
+};
 function passageVerdict(a, o) {
   if (o?.type !== "passage") return null;
   const now = closureOf(o);

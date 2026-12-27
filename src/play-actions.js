@@ -164,7 +164,7 @@ const ACTIONS = {
     for (const c of a.characters) if (!p.characters.includes(c)) fail("precondition", `the character ${c} is not in the party ${p.id}`);
     if (a.characters.length === p.characters.length) fail("precondition", `a party keeps one character at least: all of ${p.id} would leave`);
     d.parties = [...d.parties.map((x) => (x.id === p.id ? { ...x, characters: x.characters.filter((c) => !a.characters.includes(c)) } : x)),
-      { ...p, id: a.new, characters: [...a.characters], visited: [...p.visited], found: [...p.found], seen: [...p.seen], given: [...p.given], held: [...p.held], first: [...p.first] }];
+      { ...p, id: a.new, characters: [...a.characters], visited: [...p.visited], found: [...p.found], seen: [...p.seen], given: [...p.given], held: [], first: [...p.first] }];
   } },
   join: { party: "party", req: { with: "id" }, run(d, a, p) {
     const w = d.party(a.with);
@@ -442,6 +442,7 @@ function splitGroup(d, a) {
   const { id: _id, from: _from, parent, ...rest } = structuredClone(g);
   if (g.type === "loot") { delete rest.coins; delete rest.light; } // money and a lamp are not parted by entries: they stay with the group
   d.set(a.group, { [key]: keep });
+  if (g.type === "loot") d.eachParty((x) => (x.held.includes(a.group) ? { held: [...x.held, a.new] } : undefined)); // the part is held by whoever holds the group
   d.push({ id: a.new, ...rest, ...(a.away === true || parent === undefined ? {} : { parent }), [key]: go });
 }
 
@@ -544,7 +545,8 @@ export function replay(world, play, options = {}) {
   const none = (error) => ({ world: null, characters: [], parties: [], ended: [], left: [], applied: 0, start: null, hashChecked: false, error });
   if (!isObj(play) || play.format !== "openworld-play" || !Array.isArray(play.log) || !isObj(play.world)) return none(new PlayError("format", "not a play file: `format`, `world` and `log` are needed", { index: null }));
   const major = /^(\d+)\.(\d+)$/.exec(String(play.play ?? ""));
-  if (!major || major[1] !== PLAY_VERSION.split(".")[0]) return none(new PlayError("format", `play ${JSON.stringify(play.play)} is not a version this reads (${PLAY_VERSION})`, { index: null }));
+  const [mine0, mine1] = PLAY_VERSION.split(".");
+  if (!major || major[1] !== mine0 || Number(major[2]) > Number(mine1)) return none(new PlayError("format", `play ${JSON.stringify(play.play)} is not a version this reads (${PLAY_VERSION} and earlier)`, { index: null }));
   const info = isObj(world) ? world.world : null;
   if (!isObj(info) || !Array.isArray(world.objects)) return none(new PlayError("world", "not a world", { index: null }));
   if (play.world.title !== info.title || play.world.version !== world.version)

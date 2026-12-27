@@ -540,7 +540,9 @@ function build(doc, state, options, idsOnly, P = null) {
   const sideOut = (p, end) => {
     if (!endKnown(p, end)) return undefined; // an end that does not count: nothing of its side
     const direction = rd.direction(rd.get(p.id), end);
-    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined]]);
+    // the text of a side with `variants`, resolved for the party (SPEC §10.18, PLAY.md §9); the author's own description is never sent
+    const resolved = P?.texts.get(`${p.id}:${end}`);
+    const out = pack([["direction", DIRECTIONS.has(direction) ? direction : undefined], ["description", description(resolved)]]);
     return Object.keys(out).length ? out : undefined;
   };
   const closureOf = (p) => {
