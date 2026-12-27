@@ -67,12 +67,14 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
 
   // ---------- places ----------
   const places = [];
+  // `then` is a field of the format: objects that have it are built from entries, not written as literals
+  const withThen = (o, list) => Object.fromEntries([...Object.entries(o), ["then", list]]);
   const shown = (id, path) => [{ do: "show", text: mk(id, path) }];
   const loc = (slug, extra) => {
     const o = add({ ...base("location", slug), ...extra });
     // the structure of 0.19, which no player sees (SPEC §10.16, §10.18)
     o.variants = [{ if: { night: true }, text: mk(o.id, "location.variants.text") }];
-    o.on = { rest: [{ then: shown(o.id, "location.on.text") }] };
+    o.on = { rest: [withThen({}, shown(o.id, "location.on.text"))] };
     places.push(o);
     return o;
   };
@@ -193,18 +195,18 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
   };
   const makers = {
     npc: (o) => Object.assign(o, { catalog: `cat:${mk(o.id, "npc.catalog")}`, role: mk(o.id, "npc.role"), goals: mk(o.id, "npc.goals"), personality: mk(o.id, "npc.personality"), attitude: "hostile", alive: true, captured: false, conscious: true,
-      knows: [{ fact: mk(o.id, "npc.knows.fact") }], may: [{ name: mk(o.id, "npc.may.name"), about: mk(o.id, "npc.may.about"), then: shown(o.id, "npc.may.then") }] }),
+      knows: [{ fact: mk(o.id, "npc.knows.fact") }], may: [withThen({ name: mk(o.id, "npc.may.name"), about: mk(o.id, "npc.may.about") }, shown(o.id, "npc.may.then"))] }),
     mob: (o) => Object.assign(o, { creatures: [{ name: mk(o.id, "mob.creatures.name"), count: mkNum(o.id, "mob.creatures.count"), catalog: `cat:${mk(o.id, "mob.creatures.catalog")}`, ext: ext(o.id, "mob.creatures.ext") }], behavior: mk(o.id, "mob.behavior"), alive: true, attitude: "wary", captured: false, conscious: true }),
     loot: (o) => Object.assign(o, { items: [{ name: mk(o.id, "loot.items.name"), quantity: 2 + (n % 3), catalog: `cat:${mk(o.id, "loot.items.catalog")}`, rarity: "rare", value: mk(o.id, "loot.items.value"), notes: mk(o.id, "loot.items.notes"), ext: ext(o.id, "loot.items.ext") }],
       coins: { gp: mkNum(o.id, "loot.coins.gp"), cp: mkNum(o.id, "loot.coins.cp") }, container: mk(o.id, "loot.container"), taken: false, ...(r.chance(0.4) ? { light: light() } : {}) }),
     document: (o) => Object.assign(o, { form: mk(o.id, "document.form"), text: mk(o.id, "document.text") }),
     clue: (o) => Object.assign(o, { content: mk(o.id, "clue.content"), targets: [] }),
     trap: (o) => Object.assign(o, { trigger: mk(o.id, "trap.trigger"), detect: check(o.id, "trap.detect"), disarm: check(o.id, "trap.disarm"), save: check(o.id, "trap.save"), effect: mk(o.id, "trap.effect"), armed: true, resets: false,
-      when: { do: "wait" }, if: { night: true }, then: shown(o.id, "trap.then"), fail: shown(o.id, "trap.fail") }),
-    fixture: (o) => Object.assign(o, { interactions: mk(o.id, "fixture.interactions"), actions: [{ name: mk(o.id, "fixture.actions.name"), about: mk(o.id, "fixture.actions.about"), then: shown(o.id, "fixture.actions.then") }], ...(r.chance(0.4) ? { light: light() } : {}) }),
+      when: { do: "wait" }, if: { night: true }, fail: shown(o.id, "trap.fail"), ...withThen({}, shown(o.id, "trap.then")) }),
+    fixture: (o) => Object.assign(o, { interactions: mk(o.id, "fixture.interactions"), actions: [withThen({ name: mk(o.id, "fixture.actions.name"), about: mk(o.id, "fixture.actions.about") }, shown(o.id, "fixture.actions.then"))], ...(r.chance(0.4) ? { light: light() } : {}) }),
     service: (o) => Object.assign(o, { offers: [{ name: mk(o.id, "service.offers.name"), price: mk(o.id, "service.offers.price"), catalog: `cat:${mk(o.id, "service.offers.catalog")}`, ext: ext(o.id, "service.offers.ext") }], hours: mk(o.id, "service.hours") }),
     event: (o) => Object.assign(o, { trigger: mk(o.id, "event.trigger"), effect: mk(o.id, "event.effect"), repeat: "once", happened: false,
-      when: { do: "wait" }, if: { night: true }, check: check(o.id, "event.check"), then: shown(o.id, "event.then"), fail: shown(o.id, "event.fail") }),
+      when: { do: "wait" }, if: { night: true }, check: check(o.id, "event.check"), fail: shown(o.id, "event.fail"), ...withThen({}, shown(o.id, "event.then")) }),
     "encounter-table": (o) => Object.assign(o, { mode: "roll", die: "d6", when: mk(o.id, "table.when"), travel: { hours: 4, chance: "1 in 6" },
       entries: [{ range: "1-3", text: mk(o.id, "table.entries.text"), mob: tpl.id }, { range: "4-6", text: mk(o.id, "table.entries.text") }] }),
   };

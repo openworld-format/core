@@ -182,3 +182,13 @@ test("actions written before a choice are applied in order, each with its own be
   assert.ok(!inHall.error);
   assert.equal(inHall.state.queue.concat(inHall.state.ran.map((key) => ({ key }))).some((i) => i.key === "event:crypt-groan"), false, "no enter of the hall");
 });
+
+test("a happen of an event that already ran in the chain is written but does not run it again (PLAY §6.6, queue rule 4)", () => {
+  // A happens B and B happens A: the chain ends; each ran once, and the second `happen` is a written fact with no second run
+  const w = structuredClone(CRYPT);
+  const hall = (id, then) => ({ id, type: "event", parent: "hall", repeat: "each", then });
+  w.objects.push(hall("ping", [{ do: "show", text: "ping" }, { do: "happen", event: "pong" }]), hall("pong", [{ do: "show", text: "pong" }, { do: "happen", event: "ping" }]));
+  const o = run(start(crypt(undefined, w), { action: { do: "happen", party: "crew", event: "ping" } }));
+  assert.deepEqual(o.shows, ["ping", "pong"]);
+  assert.deepEqual(writes(o), ["happen:pong", "happen:ping"]);
+});

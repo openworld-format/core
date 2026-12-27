@@ -68,6 +68,8 @@ function reactionOf(game, item) {
 }
 
 // ---------- the state of a chain ----------
+/** PLAY.md §6.6, queue rule 4: a reaction that already ran in the chain, or is waiting, does not join again, a forced one included
+ *  (so events that make each other happen end); the `happen` or `trigger` an effect wrote is still written, and the reaction does not run twice */
 const enqueue = (state, items) => {
   for (const it of items) {
     const waiting = state.queue.find((q) => q.key === it.key);
