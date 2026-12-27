@@ -83,7 +83,7 @@ What no function can know: names and descriptions say what their authors wrote. 
 
 ## Format versions
 
-This package follows OpenWorld Format 0.16. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.
+This package follows OpenWorld Format 0.19. Rules that changed between format versions (stairs against a wall, from 0.6; levels, from 0.8; sites on one cell, from 0.9; unbounded places, from 0.10; kinds of ground, from 0.11; groups, footprints and passages on an inner side, from 0.12; maps that are cylinders or spheres, from 0.14; encounters on a journey and light, from 0.15) follow the version the world declares.
 
 ## License
 
@@ -91,7 +91,7 @@ MIT
 
 ## Play (`openworld-core/play`)
 
-PLAY.md 0.3.0 for OWF 0.18: a game is `{ world, characters, parties, ended, applied, start }`, the game's copy (SPEC §5.3) with the characters and parties that derive from a log.
+PLAY.md 0.4.0 for OWF 0.19: a game is `{ world, characters, parties, ended, applied, start }`, the game's copy (SPEC §5.3) with the characters and parties that derive from a log.
 
 ```js
 import { replay, apply, journey, view, lightOf, convertOldState, moveLog, worldHash } from "openworld-core/play";
@@ -114,3 +114,31 @@ A game also has `left`, the ids of characters that left (`remove-character`). `d
 `moveLog(play, world, { sha256 | bytes, allowTitleChange, validateObject })` moves a play to another file of the world (PLAY §3.1, for a host, when the GM asks). It replays the log on the new world without stopping: an action that does not apply is left out, and so are those that depended on it. It gives `{ play, dropped }`: the new play (the header of the new world, its `characters`, `start` and the actions that applied) and `dropped`, `[{ index, action, code, message }]` with `index` from 0 in the old log (`null` for a character of `characters` that cannot be added). A different title is refused unless `allowTitleChange` is true, and so is a file with no hash (`play` is then null and `error` says why). The host shows `dropped` to the GM. The input is never changed.
 
 `convertOldState` converts `<id>:shown: true` of a clue or a location into `see`; any other `shown` key is reported in `left`.
+
+### Running a world with no DM (OWF 0.19, PLAY 0.4.0)
+
+```js
+import { holds, why, start, next, view } from "openworld-core/play";
+import { checkStructure } from "openworld-core";
+
+const host = { canSee: (party, place) => true, carried: (party) => [{ source: "torch" }], night: false }; // all optional
+holds({ object: "ogre", alive: false }, game, "company", host); // SPEC §10.12; false without a party for what needs one
+why({ all: [{ has: "iron-key" }, { can_see: true }] }, game, "company", host); // null, or why not: { all: [{ has, missing }, { can_see: false }] }
+
+let r = start(game, { choice: { party: "company", object: "lever", action: "Pull the lever" } }, { chain: "c1", host });
+// r is { state, ask } | { state, write, shows, rolled } | { state, void } | { state, done: true } | { state, error }
+while (!r.done) {
+  if (r.ask?.check) r = next(r.state, await asked(r.ask), { host }); // true or false: the check was passed or failed
+  else if (r.ask?.roll) r = next(r.state, { chance: 3, die: 5 }, { host }); // the dice of a `roll` effect
+  else { log.push(...r.write); show(r.shows); r = next(r.state, undefined, { host }); } // r.void: tell the DM or the author
+}
+const players = view(game, "company", { darkvision: () => true, carried: () => [], canSee: undefined }); // variants resolved for the party
+const { errors, warnings } = checkStructure(world); // SPEC §15.2 rules 26 to 29, §15.3 warning 11 (or checkStructure(world, error, warn))
+```
+
+- `holds(cond, game, party, host)` and `why(...)` (conditions, SPEC §10.12). `host` is what the format leaves to the host: `canSee(party, place)` (the host's word), `carried(party)` (a list of `{ source?, bright?, dim?, unit? }`, a level `dim` or `bright`, or `true`), `night`. Without them: the fallback of PLAY §8.4 (the light at the place is `dim` or `bright`, the lights carried counted). A light that is unstated stays unstated: `light` matches none and `can_see` falls back to false. `why` gives `{ object, attribute, wanted, actual }`, `{ has, missing }`, `{ known, unknown }`, `{ first_visit, first: false }`, `{ at, place }`, `{ light, actual }`, `{ can_see: actual }`, `{ night: actual }`, `{ all: [...] }`, `{ any: [...] }`, `{ not: cond }`, `{ party: false, ... }`, `{ invalid }`. `lightAt` and `canSee` are exported too.
+- `start(game, happening, { chain, host })` and `next(state, answer, { host })` run the reactions of PLAY §6.6, pure, the state JSON (a chain paused on a check resumes from `JSON.parse`). The game must already hold the happening. A happening is `{ action, before? }` (an action just written; `before` is `{ place, clock }` of its party, needed for `go` and `wait`), `{ blocked: { party, passage } }`, or `{ choice: { party, on, target?, place? } }` for `search`, `listen`, `rest`, `look`, `{ choice: { party, object, action } }` for a fixture action, `{ choice: { party, object, may } }` for an npc, with `written` the actions the host wrote first (the `wait` and `find`s of a search). It keeps one FIFO queue per chain, runs no reaction twice, skips effects that change nothing and voids a branch with an impossible one (the table of §6.6). It does not try a locked passage, search or disarm (the host does, then raises `blocked` or writes the actions). The actions in `write` carry `cause: { chain, by }`; the game in `state.game` has them applied.
+- `view(game, party, { rename, darkvision, carried, canSee, night })`: the text of a place is the one its `variants` give for the party, `light` as `{ day?, night? }` is the level for the party's time, structure a program runs is never in it. `darkvision` is a function of the party, a distance or `true`: a character sees in the dark (distances are not measured).
+- `readWorld(...).lightHalves(id)` is `{ day, night }` (each `bright`, `dim`, `dark` or null); `lightOf(id)` still gives `bright`, `dim`, `dark`, `daylight` or null, and `{ day, night }` when the nearest place that says anything uses the object form. `lightOnMap` takes the half of `state.day`; its result has `atPlace(id)`.
+- Characters are `{ id, name, ext? }`; `characteristics` and `set-characteristics` are still read and kept on the character, and no computation reads them. `cause` is accepted on every action and never read. A party has `held` and `first`. `remove` takes a loot: it has no `parent` in the copy, is in no `held` and gives no light.
+
