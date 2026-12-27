@@ -1,0 +1,643 @@
+{
+  "format": "openworld",
+  "version": "0.19",
+  "world": {
+    "title": "The Ogre's Crypt",
+    "system": "dnd5e",
+    "description": "A tiny crypt, written to show how a world can be run by a program with no DM (SPEC §10.12 to §10.20): a place that reacts when the party enters, rests, listens and searches; a door that a lever unlocks; text that depends on state; an NPC with what he knows and what he may do.\n\nEvery structured field sits beside the prose a person reads. Creature and item names refer to the System Reference Document 5.1 by Wizards of the Coast LLC, licensed under CC BY 4.0. Released under the Creative Commons Attribution 4.0 International License."
+  },
+  "objects": [
+    {
+      "id": "crypt",
+      "type": "location",
+      "name": "The crypt",
+      "access": "passages",
+      "entry": "hall",
+      "description": "A sealed crypt under a ruined chapel, three rooms and a stair."
+    },
+    {
+      "id": "hall",
+      "type": "location",
+      "name": "The hall of bones",
+      "parent": "crypt",
+      "light": "dim",
+      "description": "> [!read]\n> A low hall. A brazier burns by an altar, and an old man sits beside it.\n",
+      "variants": [
+        {
+          "if": {
+            "first_visit": "hall"
+          },
+          "text": "> [!read]\n> The stair ends in a low hall. Cold air, a brazier burning by a stone altar, and an old man in a monk's robe who looks up and does not seem surprised.\n"
+        },
+        {
+          "if": {
+            "object": "ogre",
+            "alive": false
+          },
+          "append": true,
+          "text": "The silence is a different silence now."
+        }
+      ],
+      "on": {
+        "listen": [
+          {
+            "target": "ossuary-arch",
+            "if": {
+              "not": {
+                "known": "ogre"
+              }
+            },
+            "then": [
+              {
+                "do": "show",
+                "text": "Slow breathing, and the dry rasp of something big turning over on bones."
+              },
+              {
+                "do": "find",
+                "target": "ogre"
+              }
+            ]
+          },
+          {
+            "target": "ossuary-arch",
+            "if": {
+              "known": "ogre"
+            },
+            "then": [
+              {
+                "do": "show",
+                "text": "The breathing goes on, slow and heavy."
+              }
+            ]
+          }
+        ],
+        "rest": [
+          {
+            "if": {
+              "object": "ogre",
+              "alive": true
+            },
+            "then": [
+              {
+                "do": "show",
+                "text": "You settle by the brazier. The old man watches the arch."
+              },
+              {
+                "do": "roll",
+                "table": "crypt-wanderers"
+              }
+            ]
+          },
+          {
+            "if": {
+              "object": "ogre",
+              "alive": false
+            },
+            "then": [
+              {
+                "do": "show",
+                "text": "You rest in the quiet."
+              }
+            ]
+          }
+        ],
+        "search": [
+          {
+            "target": "altar",
+            "if": {
+              "not": {
+                "object": "altars-curse",
+                "happened": true
+              }
+            },
+            "then": [
+              {
+                "do": "show",
+                "text": "Under the slab your fingers find a hollow, and in it something cold that takes hold of your wrist before you let go."
+              },
+              {
+                "do": "happen",
+                "event": "altars-curse"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "brazier",
+      "type": "fixture",
+      "name": "Brazier",
+      "description": "A basin of coals on three legs.",
+      "light": {
+        "source": "brazier"
+      },
+      "parent": "hall"
+    },
+    {
+      "id": "altar",
+      "type": "fixture",
+      "name": "Stone altar",
+      "description": "A slab of grey stone, worn smooth, with letters cut into its edge.",
+      "interactions": "Reading the inscription tells where the vault key was left.",
+      "actions": [
+        {
+          "name": "Read the inscription",
+          "about": "Always possible. It says what the key is for.",
+          "then": [
+            {
+              "do": "see",
+              "target": "altar-inscription"
+            },
+            {
+              "do": "show",
+              "text": "*The vault answers to an iron key. The warden has kept it since the ogre came.*"
+            }
+          ]
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "altar-inscription",
+      "type": "clue",
+      "content": "The vault is opened by an iron key, which the old warden keeps.",
+      "targets": [
+        "vault",
+        "brother-alder"
+      ],
+      "parent": "altar"
+    },
+    {
+      "id": "lever",
+      "type": "fixture",
+      "name": "Rusted lever",
+      "description": "A lever in the wall beside the vault door, caked in rust.",
+      "interactions": "Pulling it draws the bolt of the vault door.",
+      "actions": [
+        {
+          "name": "Pull the lever",
+          "if": {
+            "object": "vault-door",
+            "closure": "locked"
+          },
+          "check": {
+            "skill": "Strength",
+            "dc": 12
+          },
+          "then": [
+            {
+              "do": "show",
+              "text": "The lever gives with a shriek. Behind the iron door a bolt draws back."
+            },
+            {
+              "do": "unlock",
+              "passage": "vault-door"
+            },
+            {
+              "do": "trigger",
+              "trap": "lever-needle"
+            }
+          ],
+          "fail": [
+            {
+              "do": "show",
+              "text": "The lever will not move. Rust holds it fast."
+            }
+          ]
+        },
+        {
+          "name": "Push the lever back",
+          "if": {
+            "object": "vault-door",
+            "closure": "closed"
+          },
+          "then": [
+            {
+              "do": "show",
+              "text": "The bolt slides home."
+            },
+            {
+              "do": "lock",
+              "passage": "vault-door"
+            }
+          ]
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "lever-needle",
+      "type": "trap",
+      "name": "Needle in the lever",
+      "trigger": "Pulling the lever",
+      "effect": "A needle in the grip pricks the hand that pulls.",
+      "detect": {
+        "skill": "Perception",
+        "dc": 14
+      },
+      "disarm": {
+        "skill": "Dexterity",
+        "dc": 12
+      },
+      "save": {
+        "skill": "Constitution",
+        "dc": 10
+      },
+      "ext": {
+        "dnd5e": {
+          "condition": "poisoned",
+          "ability": "con"
+        }
+      },
+      "then": [
+        {
+          "do": "show",
+          "text": "A needle in the grip pricks your palm, but you let go in time."
+        }
+      ],
+      "fail": [
+        {
+          "do": "show",
+          "text": "A needle in the grip pricks your palm, and the palm goes numb."
+        }
+      ],
+      "parent": "lever"
+    },
+    {
+      "id": "lost-purse",
+      "type": "loot",
+      "name": "Lost purse",
+      "visibility": "hidden",
+      "discovery": {
+        "skill": "Perception",
+        "dc": 10
+      },
+      "container": "behind a loose flagstone",
+      "coins": {
+        "sp": 14
+      },
+      "parent": "hall"
+    },
+    {
+      "id": "brother-alder",
+      "type": "npc",
+      "name": "Brother Alder",
+      "role": "the warden, last of the chapel's monks",
+      "attitude": "neutral",
+      "description": "An old monk with ink on his fingers.",
+      "personality": "Dry, careful, afraid of the ogre and ashamed of it. He warms to anyone who speaks kindly of the dead, and turns cold to those who mock them.",
+      "goals": "He wants the ogre gone and the crypt left alone.",
+      "knows": [
+        {
+          "fact": "The crypt was sealed a generation ago. The ogre came after, by the old drain."
+        },
+        {
+          "fact": "The brazier has never gone out in his time."
+        },
+        {
+          "clue": "ogre-lair-hint",
+          "if": {
+            "object": "brother-alder",
+            "attitude": [
+              "friendly",
+              "allied"
+            ]
+          }
+        }
+      ],
+      "may": [
+        {
+          "name": "Give the iron key",
+          "about": "Only when he trusts the party.",
+          "if": {
+            "object": "brother-alder",
+            "attitude": [
+              "friendly",
+              "allied"
+            ]
+          },
+          "then": [
+            {
+              "do": "take",
+              "loot": "vault-key"
+            }
+          ]
+        },
+        {
+          "name": "Bar the vault",
+          "about": "He shoots the bolt, if the door stands closed. He does it when he fears for the party.",
+          "if": {
+            "object": "vault-door",
+            "closure": "closed"
+          },
+          "then": [
+            {
+              "do": "lock",
+              "passage": "vault-door"
+            }
+          ]
+        },
+        {
+          "name": "Turn on the party",
+          "about": "If they threaten him or touch the altar twice.",
+          "then": [
+            {
+              "do": "set-attitude",
+              "target": "brother-alder",
+              "attitude": "hostile"
+            }
+          ]
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "vault-key",
+      "type": "loot",
+      "name": "Vault key",
+      "items": [
+        {
+          "name": "Iron key"
+        }
+      ],
+      "parent": "brother-alder"
+    },
+    {
+      "id": "ogre-lair-hint",
+      "type": "clue",
+      "content": "The ogre sleeps in the ossuary and hates bright light.",
+      "targets": [
+        "ossuary"
+      ],
+      "parent": "brother-alder"
+    },
+    {
+      "id": "crypt-groan",
+      "type": "event",
+      "name": "Stone grinds below",
+      "trigger": "The party first enters the hall",
+      "effect": "Somewhere below, stone grinds against stone.",
+      "when": {
+        "do": "enter",
+        "place": "hall"
+      },
+      "if": {
+        "first_visit": "hall"
+      },
+      "then": [
+        {
+          "do": "show",
+          "text": "*Somewhere below, stone grinds against stone, once, and stops.*"
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "altars-curse",
+      "type": "event",
+      "name": "The altar's curse",
+      "trigger": "Someone searches the altar",
+      "effect": "A cold weight settles on whoever touched it.",
+      "then": [
+        {
+          "do": "show",
+          "text": "*A cold weight settles on you. It will not lift while you stay in the crypt.*"
+        },
+        {
+          "do": "set-attitude",
+          "target": "brother-alder",
+          "attitude": "wary"
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "door-stuck",
+      "type": "event",
+      "name": "The vault door does not move",
+      "trigger": "The party tries the locked vault door",
+      "effect": "The iron door will not move.",
+      "repeat": "each",
+      "when": {
+        "do": "blocked",
+        "passage": "vault-door"
+      },
+      "then": [
+        {
+          "do": "show",
+          "text": "The iron door does not budge. Something shoots a bolt on the other side, or a lever somewhere does."
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "crypt-wanderers",
+      "type": "encounter-table",
+      "name": "In the hall",
+      "mode": "roll",
+      "die": "d6",
+      "when": "when the party rests in the hall",
+      "entries": [
+        {
+          "range": "1-2",
+          "text": "Rats come up from the drain and are gone as fast."
+        },
+        {
+          "range": "3-6",
+          "text": "Nothing stirs."
+        }
+      ],
+      "parent": "hall"
+    },
+    {
+      "id": "ossuary",
+      "type": "location",
+      "name": "The ossuary",
+      "parent": "crypt",
+      "light": "dark",
+      "description": "> [!read]\n> Shelves of bones climb the walls. In the middle, a heap of rags and straw breathes.\n",
+      "variants": [
+        {
+          "if": {
+            "can_see": false
+          },
+          "text": "> [!read]\n> Darkness. You smell dust and something heavy, and hear it breathe.\n"
+        }
+      ]
+    },
+    {
+      "id": "ogre",
+      "type": "mob",
+      "name": "The sleeper",
+      "visibility": "hidden",
+      "attitude": "wary",
+      "creatures": [
+        {
+          "name": "Ogre",
+          "catalog": "srd-5.1:ogre"
+        }
+      ],
+      "behavior": "Sleeps. Wakes angry if disturbed, and flees the brazier's light.",
+      "parent": "ossuary"
+    },
+    {
+      "id": "ogre-wakes",
+      "type": "event",
+      "name": "The ogre wakes",
+      "trigger": "The party enters the ossuary",
+      "effect": "The ogre opens one eye.",
+      "when": {
+        "do": "enter",
+        "place": "ossuary"
+      },
+      "if": {
+        "all": [
+          {
+            "object": "ogre",
+            "alive": true
+          },
+          {
+            "object": "ogre",
+            "attitude": "wary"
+          }
+        ]
+      },
+      "then": [
+        {
+          "do": "find",
+          "target": "ogre"
+        },
+        {
+          "do": "show",
+          "text": "*The heap of rags sits up. It is an ogre, and it is not pleased.*"
+        },
+        {
+          "do": "set-attitude",
+          "target": "ogre",
+          "attitude": "hostile"
+        }
+      ],
+      "parent": "ossuary"
+    },
+    {
+      "id": "vault",
+      "type": "location",
+      "name": "The vault",
+      "parent": "crypt",
+      "description": "A small vault with a stone chest."
+    },
+    {
+      "id": "crypt-hoard",
+      "type": "loot",
+      "name": "The hoard",
+      "container": "stone chest",
+      "coins": {
+        "gp": 120
+      },
+      "parent": "vault"
+    },
+    {
+      "id": "ossuary-arch",
+      "type": "passage",
+      "name": "Arch to the ossuary",
+      "nature": "opening",
+      "a": "hall",
+      "b": "ossuary",
+      "side_a": {
+        "direction": "s",
+        "label": "the low arch behind the altar"
+      },
+      "side_b": {
+        "direction": "n"
+      }
+    },
+    {
+      "id": "bone-snare",
+      "type": "trap",
+      "name": "Snare of bones",
+      "trigger": "Stepping through the arch",
+      "effect": "A loop of bone and sinew snaps tight around the ankle.",
+      "detect": {
+        "skill": "Perception",
+        "dc": 13
+      },
+      "disarm": {
+        "skill": "Dexterity",
+        "dc": 12
+      },
+      "when": {
+        "do": "enter",
+        "place": "ossuary"
+      },
+      "if": {
+        "not": {
+          "known": "bone-snare"
+        }
+      },
+      "save": {
+        "skill": "Dexterity",
+        "dc": 12
+      },
+      "ext": {
+        "dnd5e": {
+          "damage": "1d6 piercing",
+          "on_save": "none",
+          "ability": "dex"
+        }
+      },
+      "then": [
+        {
+          "do": "show",
+          "text": "Your foot comes down on a loop of sinew, and you step out of it in time."
+        }
+      ],
+      "fail": [
+        {
+          "do": "show",
+          "text": "A loop of bone and sinew snaps tight around your ankle."
+        }
+      ],
+      "parent": "ossuary-arch"
+    },
+    {
+      "id": "vault-door",
+      "type": "passage",
+      "name": "Iron door",
+      "nature": "door",
+      "a": "hall",
+      "b": "vault",
+      "closure": "locked",
+      "key": [
+        "vault-key"
+      ],
+      "side_a": {
+        "direction": "e",
+        "label": "the iron door by the lever",
+        "description": "A door of iron bars set in the stone.",
+        "variants": [
+          {
+            "if": {
+              "object": "vault-door",
+              "closure": "locked"
+            },
+            "text": "The iron door is bolted from the other side."
+          },
+          {
+            "if": {
+              "object": "vault-door",
+              "closure": [
+                "open",
+                "closed"
+              ]
+            },
+            "text": "The iron door stands free of its bolt."
+          }
+        ]
+      },
+      "side_b": {
+        "direction": "w"
+      }
+    }
+  ]
+}
