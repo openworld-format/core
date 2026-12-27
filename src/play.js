@@ -21,6 +21,7 @@ import { worldHash } from "./sha256.js";
 import { atLarge, dayOf, defeated, FORMAT_VERSION } from "./world.js";
 
 export { holds, why, lightAt, canSee } from "./conditions.js";
+export { start, next } from "./run.js";
 export { worldHash, lightOf, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, moveLog, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
 
 /**
