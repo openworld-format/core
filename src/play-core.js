@@ -137,4 +137,35 @@ export function plan(game, party, to, travel) {
   return { route: r, hours: er.hours, minutes: er.hours * 60, leftover: er.leftover, rolls: er.rolls.map((x) => ({ ...askOf(x), resolved: x.table })) };
 }
 
+export const asParty = (game, party) => {
+  const p = typeof party === "string" ? partyIn(game, party) : isObj(party) ? partyIn(game, party.id) : null; // only a party that is going: not one that ended
+  if (!p) throw new TypeError(`no such party: ${JSON.stringify(party)}`);
+  return p;
+};
+
+/**
+ * How lit the cells of a plan are, for a party (PLAY.md §8.4): `lightOnMap` of the game's copy, with the party's day or night, what it has
+ * found, and the lights it carries. `carried` is a list of `{ source?, bright?, dim?, unit? }` (SPEC §10.11), each a source at the middle
+ * cell of the party's place. `options` is `{ map, level }`, the plan: by default the map the party's place is on (the place itself when it
+ * has a shape of its own) and its level, or the root location without a party. With `party` null, a world as prepared or a copy without a party: `daylight` is unstated and
+ * nothing is found. Gives what `lightOnMap` gives (`{ map, level, spreads, cells, sources, truncated, skipped, work, at }`), or null
+ * when the map is not known.
+ */
+export function lightOf(game, party, carried = [], options = {}) {
+  const reader = readerOf(game), p = party ? asParty(game, party) : null;
+  const place = p ? reader.get(p.place) : null;
+  const own = place?.shape && !place.origin;
+  const map = options.map ?? (own ? place.id : place ? reader.mapOf(place.id) : reader.root?.id ?? null);
+  if (!map) return null;
+  const level = "level" in options ? options.level : own ? undefined : place?.level ?? null;
+  const flags = (key) => {
+    const parts = key.split(":");
+    if (parts.length === 2 && parts[1] === "done") { const o = reader.get(parts[0]); return o?.type === "loot" ? o.taken === true : o?.type === "event" ? o.happened === true : undefined; }
+    if (parts.length === 3 && parts[2] === "found") return p ? p.found.includes(`${parts[0]}:${parts[1]}`) : false;
+    return undefined;
+  };
+  return reader.lightOnMap(map, level, { flags, day: p ? !isNight(game, p) : undefined, carried: p ? (carried || []).map((c) => ({ ...c, place: p.place })) : [] });
+}
+
+
 export { tidy };

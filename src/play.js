@@ -10,8 +10,9 @@
 //   view(game, party, options)               what the players of a party may see (§9)
 //   convertOldState(world, state, options)   the play state of 0.16 and earlier as a play file (§10)
 //   moveLog(play, world, options)            a log moved to another file of the world, leaving out what no longer applies (§3.1)
+//   holds(cond, game, party, host)           whether a condition (SPEC §10.12) holds; why(...) says why not
 //   worldHash(bytes)                         the SHA-256 of a world's .owf file (§3.1)
-import { readerOf, partyIn, isNight, timeOfDay, timeText, journey, route, routeResult, PlayError, isObj } from "./play-core.js";
+import { asParty, lightOf, isNight, timeOfDay, timeText, journey, route, routeResult, PlayError } from "./play-core.js";
 import { apply, replay, PLAY_VERSION, ACTION_NAMES } from "./play-actions.js";
 import { convertOldState } from "./play-convert.js";
 import { moveLog } from "./play-move.js";
@@ -19,37 +20,8 @@ import { viewOf } from "./players.js";
 import { worldHash } from "./sha256.js";
 import { atLarge, dayOf, defeated, FORMAT_VERSION } from "./world.js";
 
-export { worldHash, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, moveLog, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
-
-const asParty = (game, party) => {
-  const p = typeof party === "string" ? partyIn(game, party) : isObj(party) ? partyIn(game, party.id) : null; // only a party that is going: not one that ended
-  if (!p) throw new TypeError(`no such party: ${JSON.stringify(party)}`);
-  return p;
-};
-
-/**
- * How lit the cells of a plan are, for a party (PLAY.md §8.4): `lightOnMap` of the game's copy, with the party's day or night, what it has
- * found, and the lights it carries. `carried` is a list of `{ source?, bright?, dim?, unit? }` (SPEC §10.11), each a source at the middle
- * cell of the party's place. `options` is `{ map, level }`, the plan: by default the map the party's place is on (the place itself when it
- * has a shape of its own) and its level, or the root location without a party. With `party` null, a world as prepared or a copy without a party: `daylight` is unstated and
- * nothing is found. Gives what `lightOnMap` gives (`{ map, level, spreads, cells, sources, truncated, skipped, work, at }`), or null
- * when the map is not known.
- */
-export function lightOf(game, party, carried = [], options = {}) {
-  const reader = readerOf(game), p = party ? asParty(game, party) : null;
-  const place = p ? reader.get(p.place) : null;
-  const own = place?.shape && !place.origin;
-  const map = options.map ?? (own ? place.id : place ? reader.mapOf(place.id) : reader.root?.id ?? null);
-  if (!map) return null;
-  const level = "level" in options ? options.level : own ? undefined : place?.level ?? null;
-  const flags = (key) => {
-    const parts = key.split(":");
-    if (parts.length === 2 && parts[1] === "done") { const o = reader.get(parts[0]); return o?.type === "loot" ? o.taken === true : o?.type === "event" ? o.happened === true : undefined; }
-    if (parts.length === 3 && parts[2] === "found") return p ? p.found.includes(`${parts[0]}:${parts[1]}`) : false;
-    return undefined;
-  };
-  return reader.lightOnMap(map, level, { flags, day: p ? !isNight(game, p) : undefined, carried: p ? (carried || []).map((c) => ({ ...c, place: p.place })) : [] });
-}
+export { holds, why, lightAt, canSee } from "./conditions.js";
+export { worldHash, lightOf, replay, apply, journey, route, routeResult, timeOfDay, isNight, timeText, convertOldState, moveLog, PlayError, defeated, PLAY_VERSION, ACTION_NAMES, atLarge, dayOf, FORMAT_VERSION };
 
 /**
  * What the players of one party may see of a game (PLAY.md §9): `{ world, here, visited, night, party }`. `world` is the game's copy cut to

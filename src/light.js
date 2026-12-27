@@ -381,7 +381,7 @@ export function makeLight(w) {
     return { map: M, level: lv, spreads, cells, sources: used, truncated, skipped, work: ctx.work, at: (x, y) => { const i = m.index.get(`${x},${y}`); return i === undefined ? null : cells[i].light; }, atPlace };
   }
 
-  return { lightOf, lightHalves, lightSource, lightOnMap, ownLevel };
+  return { lightOf, lightHalves, lightSource, lightOnMap, ownLevel, lightReach: reachesOf };
 }
 
 /** whether two closed segments have a point in common (the second is a closed side) */
