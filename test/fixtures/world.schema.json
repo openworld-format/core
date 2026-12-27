@@ -581,6 +581,7 @@
 
     "trap": {
       "allOf": [{ "$ref": "#/$defs/base" }],
+      "dependentRequired": { "fail": ["save"] },
       "properties": {
         "type": { "const": "trap" },
         "trigger": { "type": "string" },

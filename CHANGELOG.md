@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.17.0 — 2026-12-27
+
+- `upgrade(world, { levelName? })`, a new export of `openworld-core`: brings a world of an older version to `FORMAT_VERSION` ("0.19") and gives `{ world, notes, story }`. It is the editor's migration, moved here so that the editor, the converter and hosts share one. Pure (the input is not changed); the steps are 0.4 (a door, gate or trapdoor without `closure` is written `open`), 0.5 (a `_` key of `legend` or `terrain` gets another character), 0.6 (stairs against a wall are named in a note), 0.7 (the story is taken out and returned as `story`), 0.8 (levels inferred from stairs, named by `levelName`), 0.10 (`bounded: false` written `true`) and 0.11 (notes on places that are now difficult ground, or need swimming or wading), 0.12 (a note naming passages that a written compass direction now puts on a side), 0.18 (a note naming captured mobs that carry loot) and, from before 0.8, a note naming places no passage reaches (an error since 0.8). 0.13 to 0.19 need no other rewrite. Each note is `{ code, args, text }`, with `text` the English sentence; codes `version`, `closure-open`, `glyph-renamed`, `stairs-in-floor`, `story-out`, `levels-inferred`, `bounded-written`, `ground-moves`, `ground-swim`, `ground-wade`, `ground-impassable`, `direction-picks-side`, `captured-loot` and `unreachable`. A world already current comes back as a copy with no notes. Ids never change and unknown fields are kept.
+- Tests: the fixtures (schemas, Brackenford, Morgan's Fort, the play example) are those of the spec's 0.19; the 0.18 Brackenford is kept as `brackenford-0.18.owf.gz` for the 0.3 play. `ajv` is a dev dependency, to check upgraded worlds against the 0.19 schema.
+
 ## 0.16.0 — 2026-12-27
 
 For OWF 0.19 and PLAY 0.4.0.

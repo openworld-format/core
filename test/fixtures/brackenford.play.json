@@ -1,7 +1,7 @@
 {
   "format": "openworld-play",
-  "play": "0.3",
-  "world": { "title": "Brackenford", "version": "0.18", "sha256": "af96c83e542a80c957a23d11b124d73acdd8c4b00476d8fca2cc955e04a9228c" },
+  "play": "0.4",
+  "world": { "title": "Brackenford", "version": "0.19", "sha256": "dcd9add22cc921ff6c1dd54974493a8bd81fbd3f1bb366a9b9a7733e3ad1b762" },
   "characters": [
     {"id": "tamsin", "name": "Tamsin Reed"},
     {"id": "corwin", "name": "Corwin Hale"}

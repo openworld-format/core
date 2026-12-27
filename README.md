@@ -60,6 +60,21 @@ const { world, problems } = liftFolder([{ path: "world.yaml", data }, …]); // 
 
 `import "openworld-core/shape"` alone defines `globalThis.DMShape`; the same file also works as a classic `<script>`.
 
+## Upgrading a world (`upgrade`)
+
+```js
+import { upgrade } from "openworld-core";
+
+const { world, notes, story } = upgrade(oldWorld, { levelName: (i) => `Level ${i + 1}` });
+// notes: [{ code: "closure-open", args: [3, "0.3"], text: "3 doors had no closure: ..." }, ...]
+```
+
+`upgrade(world, { levelName? })` brings a world of an older version up to `FORMAT_VERSION` ("0.19") by rewriting what the format changed, one step per version: 0.4 doors without `closure` are written `open`; 0.5 a legend or terrain key `_` (a road since 0.5) gets another character; 0.6 stairs against a wall are reported (they are only named: the plan is not redrawn); 0.7 the story (quests, nodes, what sits in them, where clues lead) is taken out and returned as `story`, or `null`; 0.8 rooms joined by stairs are put on `levels`, named with `levelName`; 0.10 `bounded: false` is written `true`, as it was read; 0.11 the places that are now difficult ground, or water to swim, are counted; 0.12 the passages that a written compass direction now puts on a side are named; 0.18 the captured mobs that carry loot are named. From before 0.8 the places no passage reaches are named too (an error since 0.8, a warning before). Versions 0.13 to 0.19 changed nothing else an older world has to be rewritten for.
+
+It is pure: the world given is never changed, a new one is returned. The first note (`code: "version"`) says from which version it was written. A world already current comes back as a copy with no notes. Each note is `{ code, args, text }`: `text` is the English sentence with `args` filled in, and `code` with `args` let a tool say it in its own language. The codes are `version`, `closure-open`, `glyph-renamed`, `stairs-in-floor`, `story-out`, `levels-inferred`, `bounded-written`, `ground-moves`, `ground-swim`, `ground-wade`, `ground-impassable`, `direction-picks-side`, `captured-loot` and `unreachable`.
+
+What it never does: it does not invent content (no description, name, shape or object is added), never changes an id, and keeps every field it does not know. It only rewrites what the format changed, so a tool can run it each time the format moves instead of converting an adventure again.
+
 ## What the players may see
 
 `playerView(doc, state, { here, rename })` gives a new world holding only what the party knows, and the play state cut the same way: `{ world, state: { visited, flags, night }, here }`. `doc` is the world as `readWorld` takes it, `state` the play state of SPEC Appendix A, `here` the id of the party's place. It is the boundary a relay sends across, so it is built by allowlist (each type names the attributes that go out; anything else, today's or tomorrow's, stays out), is pure, and gives the same bytes for the same input. The inputs are not changed.

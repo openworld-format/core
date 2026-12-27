@@ -1,6 +1,6 @@
 {
   "name": "openworld-core",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Shared logic for the OpenWorld Format (.owf): floor-plan geometry, template resolution, derived exits, and YAML folder ⇄ .owf conversion. Used by the reference viewer, editor and validator.",
   "license": "MIT",
   "author": "Gavrilo Bozovic",
@@ -43,5 +43,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "ajv": "^8.21.0"
   }
 }

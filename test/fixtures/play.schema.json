@@ -7,7 +7,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "format": { "const": "openworld-play" },
-    "play": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The version of PLAY.md the file follows (major.minor of 0.3.0)." },
+    "play": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+$", "description": "The version of PLAY.md the file follows (major.minor of 0.4.0)." },
     "world": { "$ref": "#/$defs/world-ref" },
     "start": { "$ref": "#/$defs/time-of-day", "description": "The time of day at clock 0. Default: the world's dawn. See PLAY.md §8.3." },
     "characters": { "type": "array", "items": { "$ref": "#/$defs/character" }, "description": "The characters the game starts with, as add-character actions before the first one of the log." },

@@ -7,6 +7,7 @@ import { replay, apply, lightOf, PLAY_VERSION, FORMAT_VERSION } from "../src/pla
 import { gameOf, objectOf, hall, START, playOf, CHARACTERS, clone } from "./play-world.js";
 
 const BF = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/brackenford.owf.gz", import.meta.url))));
+const BF18 = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/brackenford-0.18.owf.gz", import.meta.url))));
 const OLD = JSON.parse(readFileSync(new URL("./fixtures/brackenford-0.3.play.json", import.meta.url)));
 const NEW = JSON.parse(readFileSync(new URL("./fixtures/brackenford.play.json", import.meta.url)));
 const P = (a) => ({ party: "company", ...a });
@@ -15,13 +16,15 @@ const ok = (g, a) => { const r = apply(g, a); assert.ok(!r.error, r.error?.reaso
 test("versions", () => { assert.equal(PLAY_VERSION, "0.4"); assert.equal(FORMAT_VERSION, "0.19"); });
 
 test("an old 0.18 world and a play file of 0.3 replay as before; characteristics are kept and never read", () => {
-  const old = replay(BF, OLD), fresh = replay(BF, NEW);
+  const old = replay(BF18, OLD), fresh = replay(BF, NEW);
   assert.equal(old.error, undefined);
   assert.equal(old.applied, 14);
   assert.deepEqual(old.world.version, "0.19");
   assert.deepEqual(old.characters[0].characteristics, { pace: { size: 24, unit: "mi" }, darkvision: { size: 60, unit: "ft" } }, "kept on the character");
   // the same game, apart from the characteristics the new file no longer writes
-  assert.deepEqual({ ...old, characters: [] }, { ...fresh, characters: [] });
+  // (and the world each was played on, which is the 0.18 file for the old play)
+  const bare = (g) => { const w = clone(g.world); delete w.world.game.of; return { ...g, world: w, characters: [] }; };
+  assert.deepEqual(bare(old), bare(fresh));
   assert.deepEqual(old.characters.map(({ characteristics, ...c }) => c), fresh.characters);
   // no computation reads them: the light is the same with or without darkvision
   assert.equal(JSON.stringify(lightOf(old, "company")), JSON.stringify(lightOf(fresh, "company")));
