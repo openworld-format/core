@@ -72,14 +72,13 @@ function closure(ctx) {
 function underscore(ctx) {
   const by = view(ctx.doc);
   for (const loc of ctx.doc.objects) {
-    for (const k of ["legend", "terrain"]) {
-      if (loc.type !== "location" || !loc[k] || !("_" in loc[k])) continue;
-      const c = freeGlyph(loc, "");
-      loc[k][c] = loc[k]._;
-      delete loc[k]._;
-      if (typeof loc.shape === "string") loc.shape = loc.shape.split("_").join(c);
-      ctx.notes.push(note("glyph-renamed", "In {0}, the character “_” (a road since 0.5) is now “{1}”.", nameOf(by, by.get(loc.id)), c));
-    }
+    const keys = loc.type === "location" ? ["legend", "terrain"].filter((k) => loc[k] && "_" in loc[k]) : [];
+    if (!keys.length) continue;
+    // one character for the place, whichever of its keys said "_", so that the plan stays joined to both
+    const c = freeGlyph(loc, "");
+    for (const k of keys) { loc[k][c] = loc[k]._; delete loc[k]._; }
+    if (typeof loc.shape === "string") loc.shape = loc.shape.split("_").join(c);
+    ctx.notes.push(note("glyph-renamed", "In {0}, the character “_” (a road since 0.5) is now “{1}”.", nameOf(by, by.get(loc.id)), c));
   }
 }
 

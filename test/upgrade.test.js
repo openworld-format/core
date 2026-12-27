@@ -68,6 +68,16 @@ test("0.5: a terrain key _ is renamed too", () => {
   assert.equal(codes(r)[1], "glyph-renamed");
 });
 
+test("0.5: a _ in both legend and terrain becomes one character, with one note", () => {
+  const r = upgrade(world("0.4", [{ id: "r", name: "Fen", type: "location", shape: "._.", legend: { _: "t" }, terrain: { _: "difficult" } }, { id: "t", type: "trap", parent: "r" }]));
+  const loc = r.world.objects[0], c = Object.keys(loc.legend)[0];
+  assert.deepEqual(Object.keys(loc.terrain), [c]);
+  assert.equal(loc.legend[c], "t");
+  assert.equal(loc.terrain[c], "difficult");
+  assert.equal(loc.shape, `.${c}.`);
+  assert.deepEqual(codes(r), ["version", "glyph-renamed"]);
+});
+
 test("0.6: stairs against a wall are named, and nothing is moved", () => {
   const objects = [
     { id: "r", type: "location", shape: ".S.\n...", legend: { S: "s" } }, { id: "r2", type: "location", parent: "r" },
