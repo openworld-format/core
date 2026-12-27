@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.16.0)
+## 0.16.0 — 2026-12-27
 
 For OWF 0.19 and PLAY 0.4.0.
 
