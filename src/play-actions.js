@@ -8,7 +8,7 @@ import { placesPassed } from "./players.js";
 import { PlayError, fail, isId, isObj, later, plan, travellerOf, isNight, partyIn } from "./play-core.js";
 
 /** the version of PLAY.md this reads and writes */
-export const PLAY_VERSION = "0.3";
+export const PLAY_VERSION = "0.4";
 /** the contained types of SPEC §6.1 */
 const CONTAINED = new Set(["mob", "loot", "clue", "npc", "trap", "fixture", "event", "encounter-table", "service", "document"]);
 const IN_LOCATION = ["location", "passage", "npc", "fixture", "loot", "event"];
@@ -20,6 +20,7 @@ const PARENTS = {
   clue: [...IN_LOCATION, "mob", "document"],
 };
 const DOORS = new Set(["door", "gate", "trapdoor"]);
+const NAMESPACE = /^[a-z][a-z0-9-]*$/;
 const ATTITUDES = ["hostile", "wary", "neutral", "friendly", "allied"];
 
 // ---------- the kinds of field ----------
@@ -36,6 +37,7 @@ const KIND = {
   attitude: (v) => ATTITUDES.includes(v),
   object: isObj,
   any: () => true,
+  ext: (v) => isObj(v) && Object.entries(v).every(([k, x]) => NAMESPACE.test(k) && isObj(x)),
   characteristics: (v) => isObj(v) && (v.pace === undefined || isDistance(v.pace)) && (v.darkvision === undefined || isDistance(v.darkvision)),
   keys: (v) => Array.isArray(v) && v.every((k) => typeof k === "string") && new Set(v).size === v.length,
   entries: (v) => Array.isArray(v) && v.length >= 1 && v.every((e) => isObj(e) && Object.keys(e).every((k) => k === "name" || k === "n") && KIND.name(e.name) && Number.isInteger(e.n) && e.n >= 1),
@@ -44,7 +46,7 @@ const KIND = {
   travel: (v) => isObj(v),
 };
 const KIND_WORDS = { id: "an id", ids: "a list of one or more different ids", name: "a string", minutes: "a number of minutes, 0 or more", above0: "a number above 0", bool: "true or false",
-  nat: "an integer, 0 or more", side: "`a` or `b`", attitude: `one of ${ATTITUDES.join(", ")}`, object: "an object", characteristics: "a map of characteristics (`pace` and `darkvision` are distances { size, unit })",
+  nat: "an integer, 0 or more", side: "`a` or `b`", attitude: `one of ${ATTITUDES.join(", ")}`, object: "an object", ext: "an object whose keys are namespaces (lower case letters, digits, hyphens) and whose values are objects", characteristics: "a map of characteristics (`pace` and `darkvision` are distances { size, unit })",
   keys: "a list of different keys", entries: "a list of { name, n } with n an integer of 1 or more", rolls: "a list of { table, chance?, die? }", travel: "{ pace, day, slow?, swim? }" };
 
 // ---------- the draft of a game that an action changes ----------
@@ -73,6 +75,14 @@ function draft(game) {
     /** the ids of the characters and of the parties, ended ones too: one pool (PLAY.md §3.2) */
     taken: (id) => d.characters.some((c) => c.id === id) || d.parties.some((p) => p.id === id) || d.ended.includes(id) || d.left.includes(id),
     children: (id) => objects.filter((o) => o.parent === id),
+    /** the locations from `id` up, itself first (a loop is not followed twice) */
+    locations(id) {
+      const out = [];
+      for (let o = d.raw(id), seen = new Set(); o && !seen.has(o.id); seen.add(o.id), o = d.raw(o.parent)) if (o.type === "location") out.push(o.id);
+      return out;
+    },
+    /** change every party (`f(party)` gives its patch, or nothing) */
+    eachParty(f) { d.parties = d.parties.map((p) => { const patch = f(p); return patch ? { ...p, ...patch } : p; }); },
   };
   return d;
 }
@@ -115,9 +125,10 @@ const became = (o, key, value, now = o[key]) => (now === value ? {} : { [key]: v
 // ---------- the actions ----------
 // `party`: "party" (names an existing party), "new" (the id of the new party in `form`), or "none"
 const ACTIONS = {
-  "add-character": { party: "optional", req: { character: "id", name: "name" }, opt: { characteristics: "characteristics" }, run(d, a, p) {
+  "add-character": { party: "optional", req: { character: "id", name: "name" }, opt: { ext: "ext", characteristics: "characteristics" }, run(d, a, p) {
     if (d.taken(a.character)) fail("exists", `the id ${a.character} is already a character's or a party's, or was a character's who left`);
-    d.characters = [...d.characters, { id: a.character, name: a.name, ...(a.characteristics ? { characteristics: structuredClone(a.characteristics) } : {}) }];
+    // `characteristics` (deprecated, PLAY.md §3.2) is kept on the character, unread
+    d.characters = [...d.characters, { id: a.character, name: a.name, ...(a.ext ? { ext: structuredClone(a.ext) } : {}), ...(a.characteristics ? { characteristics: structuredClone(a.characteristics) } : {}) }];
     if (p) d.setParty(p.id, { characters: [...p.characters, a.character] });
   } },
   "remove-character": { party: "none", req: { character: "id" }, run(d, a) {
@@ -136,7 +147,8 @@ const ACTIONS = {
     if (!c) fail("unknown-id", `the character ${a.character} is unknown`);
     const next = { ...(c.characteristics || {}), ...structuredClone(a.set || {}) };
     for (const k of a.unset || []) delete next[k];
-    d.characters = d.characters.map((x) => (x === c ? { id: c.id, name: c.name, ...(Object.keys(next).length ? { characteristics: next } : {}) } : x));
+    const { characteristics: _old, ...rest } = c;
+    d.characters = d.characters.map((x) => (x === c ? { ...rest, ...(Object.keys(next).length ? { characteristics: next } : {}) } : x));
   } },
   form: { party: "new", req: { characters: "ids", place: "id" }, opt: { clock: "minutes" }, run(d, a) {
     if (d.taken(a.party)) fail("exists", `the id ${a.party} is already a character's or a party's`);
@@ -145,14 +157,14 @@ const ACTIONS = {
       if (d.parties.some((p) => p.characters.includes(c))) fail("precondition", `the character ${c} is already in a party`);
     }
     placeOf(d, a.place, "`place`");
-    d.parties = [...d.parties, { id: a.party, characters: [...a.characters], place: a.place, clock: a.clock ?? 0, visited: [a.place], found: [], seen: [], given: [], leftover: 0 }];
+    d.parties = [...d.parties, { id: a.party, characters: [...a.characters], place: a.place, clock: a.clock ?? 0, visited: [a.place], found: [], seen: [], given: [], held: [], first: d.locations(a.place), leftover: 0 }];
   } },
   split: { party: "party", req: { new: "id", characters: "ids" }, run(d, a, p) {
     if (d.taken(a.new)) fail("exists", `the id ${a.new} is already a character's or a party's`);
     for (const c of a.characters) if (!p.characters.includes(c)) fail("precondition", `the character ${c} is not in the party ${p.id}`);
     if (a.characters.length === p.characters.length) fail("precondition", `a party keeps one character at least: all of ${p.id} would leave`);
     d.parties = [...d.parties.map((x) => (x.id === p.id ? { ...x, characters: x.characters.filter((c) => !a.characters.includes(c)) } : x)),
-      { ...p, id: a.new, characters: [...a.characters], visited: [...p.visited], found: [...p.found], seen: [...p.seen], given: [...p.given] }];
+      { ...p, id: a.new, characters: [...a.characters], visited: [...p.visited], found: [...p.found], seen: [...p.seen], given: [...p.given], held: [...p.held], first: [...p.first] }];
   } },
   join: { party: "party", req: { with: "id" }, run(d, a, p) {
     const w = d.party(a.with);
@@ -162,7 +174,8 @@ const ACTIONS = {
     const union = (x, y) => [...x, ...y.filter((v) => !x.includes(v))];
     const lead = w.clock > p.clock ? w : p;
     d.parties = d.parties.filter((x) => x.id !== w.id).map((x) => (x.id === p.id ? { ...x, characters: [...p.characters, ...w.characters], clock: lead.clock, leftover: lead.leftover,
-      visited: union(p.visited, w.visited), found: union(p.found, w.found), seen: union(p.seen, w.seen), given: union(p.given, w.given) } : x));
+      visited: union(p.visited, w.visited), found: union(p.found, w.found), seen: union(p.seen, w.seen), given: union(p.given, w.given),
+      held: union(p.held, w.held), first: union(p.first, w.first) } : x));
     d.ended = [...d.ended, w.id];
   } },
   go: { party: "party", req: { to: "id" }, opt: { minutes: "minutes", travel: "travel", rolls: "rolls" }, run(d, a, p) {
@@ -176,7 +189,7 @@ const ACTIONS = {
       passed = placesPassed(j.route); // every place the route goes through, in order, joins `visited` (PLAY.md §6.2)
       encounters = settle(j.rolls, a.rolls || []);
     }
-    d.setParty(p.id, { place: a.to, visited: [...p.visited, ...[...passed, a.to].filter((id, i, all) => !p.visited.includes(id) && all.indexOf(id) === i)], clock: p.clock + minutes, leftover });
+    d.setParty(p.id, { place: a.to, first: firstOf(d, p, a.to), visited: [...p.visited, ...[...passed, a.to].filter((id, i, all) => !p.visited.includes(id) && all.indexOf(id) === i)], clock: p.clock + minutes, leftover });
     return { encounters };
   } },
   wait: { party: "party", req: { minutes: "above0" }, run(d, a, p) { d.setParty(p.id, { clock: p.clock + a.minutes }); } },
@@ -187,7 +200,12 @@ const ACTIONS = {
   unlock: passageAction(() => null, (o) => (["locked", "barred"].includes(closureOf(o)) ? "closed" : closureOf(o))), // a door that is not locked or barred is left as it is
   light: sourceAction(true),
   "put-out": sourceAction(false),
-  take: { party: "party", req: { loot: "id" }, run(d, a) { const o = need(d, a.loot, ["loot"], "`loot`"); d.set(a.loot, became(o, "taken", true, o.taken === true)); } },
+  take: { party: "party", req: { loot: "id" }, run(d, a, p) {
+    const o = need(d, a.loot, ["loot"], "`loot`");
+    d.set(a.loot, became(o, "taken", true, o.taken === true));
+    // the loot is now this party's: it leaves the `held` of the party that held it (PLAY.md §4)
+    d.eachParty((x) => (x.id === p.id ? { held: x.held.includes(a.loot) ? x.held : [...x.held, a.loot] } : x.held.includes(a.loot) ? { held: x.held.filter((id) => id !== a.loot) } : undefined));
+  } },
   trigger: { party: "party", req: { trap: "id" }, run(d, a) {
     const o = need(d, a.trap, ["trap"], "`trap`");
     if (!armedOf(o)) fail("precondition", `the trap ${a.trap} is not armed`);
@@ -240,8 +258,13 @@ const ACTIONS = {
     const o = need(d, a.object, [...CONTAINED], "`object`");
     parentFor(d, o, a.parent, "`parent`");
     d.set(a.object, { parent: a.parent, ...(o.type === "loot" && o.taken === true ? { taken: false } : {}) });
+    if (o.type === "loot") dropHeld(d, a.object);
   } },
-  remove: { party: "party", req: { object: "id" }, run(d, a) { need(d, a.object, ["mob", "npc"], "`object`"); d.set(a.object, { parent: undefined }); } },
+  remove: { party: "party", req: { object: "id" }, run(d, a) {
+    const o = need(d, a.object, ["mob", "npc", "loot"], "`object`");
+    d.set(a.object, { parent: undefined }); // a loot with no parent is gone; it keeps `taken` until a `place` brings it back (PLAY.md §6.4)
+    if (o.type === "loot") dropHeld(d, a.object);
+  } },
 
   find: { party: "party", req: { target: "id" }, opt: { side: "side" }, run(d, a, p) {
     const o = d.res(a.target);
@@ -276,6 +299,20 @@ const ACTIONS = {
     d.setParty(p.id, { given: p.given.includes(a.document) ? p.given : [...p.given, a.document], seen: [...p.seen, ...clues.filter((c) => !p.seen.includes(c))] });
   } },
 };
+
+/** the loot leaves every party's `held` */
+function dropHeld(d, id) {
+  d.eachParty((x) => (x.held.includes(id) ? { held: x.held.filter((h) => h !== id) } : undefined));
+}
+/**
+ * The `first` of a party that goes to `to` (PLAY.md §4): the locations it is on its first visit to. One joins when the party comes to be in it,
+ * or within it, and none of the party's `visited` before this action was in it or within it; it leaves when the party's place is outside it.
+ */
+function firstOf(d, p, to) {
+  const here = d.locations(to);
+  const before = new Set(p.visited.flatMap((v) => d.locations(v)));
+  return [...p.first.filter((id) => here.includes(id)), ...here.filter((id) => !before.has(id) && !p.first.includes(id))];
+}
 
 function passageAction(refuses, becomes) {
   return { party: "party", req: { passage: "id" }, run(d, a) {
@@ -409,7 +446,7 @@ function splitGroup(d, a) {
 }
 
 // ---------- apply ----------
-const BASE_KEYS = new Set(["do", "note"]);
+const BASE_KEYS = new Set(["do", "note", "cause"]);
 
 /** the checks every action goes through: its fields, then its party */
 function check(game, a) {
@@ -419,6 +456,7 @@ function check(game, a) {
   const known = new Set([...BASE_KEYS, ...(spec.party === "none" ? [] : ["party"]), ...Object.keys(spec.req), ...Object.keys(spec.opt || {})]);
   for (const k of Object.keys(a)) if (!known.has(k)) fail("field", `${a.do} has no field \`${k}\``);
   if (a.note !== undefined && typeof a.note !== "string") fail("field", "`note` must be a string");
+  if (a.cause !== undefined && !(isObj(a.cause) && Object.keys(a.cause).every((k) => k === "chain" || k === "by") && isId(a.cause.chain) && typeof a.cause.by === "string" && a.cause.by !== "")) fail("field", "`cause` must be { chain, by }: an id and a string (PLAY.md §5.1)");
   if (spec.party === "optional" && a.party !== undefined && !isId(a.party)) fail("field", "`party` must be an id");
   if (spec.party !== "none" && spec.party !== "optional" && !isId(a.party)) fail("field", `${a.do} needs \`party\`, an id`);
   for (const [k, kind] of Object.entries(spec.req)) {
@@ -466,6 +504,9 @@ export function apply(game, action, options = {}) {
     throw e;
   }
 }
+
+/** the `add-character` that a character of a play file stands for (PLAY.md §3.2, §7) */
+export const characterAction = (c) => ({ do: "add-character", character: c?.id, name: c?.name, ...(c?.ext !== undefined ? { ext: c.ext } : {}), ...(c?.characteristics !== undefined ? { characteristics: c.characteristics } : {}) });
 
 /** whether the actions of a play file are all ones this version defines, and what they are (for tools that list them) */
 export const ACTION_NAMES = Object.freeze(Object.keys(ACTIONS));
@@ -516,7 +557,7 @@ export function replay(world, play, options = {}) {
     characters: [], parties: [], ended: [], left: [], applied: 0, start: play.start ?? null, hashChecked,
   };
   for (const [i, c] of (Array.isArray(play.characters) ? play.characters : []).entries()) {
-    const r = apply(game, { do: "add-character", character: c?.id, name: c?.name, ...(c?.characteristics !== undefined ? { characteristics: c.characteristics } : {}) }, options);
+    const r = apply(game, characterAction(c), options);
     if (r.error) { r.error.index = null; r.error.where = `characters[${i}]`; return { ...game, error: r.error }; }
     game = r.game;
   }

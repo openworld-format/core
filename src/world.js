@@ -40,8 +40,8 @@ export function older(a, b) {
   return x < u || (x === u && y < v);
 }
 
-/** the newest version of the format this core reads (SPEC 0.18); older ones are read as they always were */
-export const FORMAT_VERSION = "0.18";
+/** the newest version of the format this core reads (SPEC 0.19); older ones are read as they always were */
+export const FORMAT_VERSION = "0.19";
 
 /** whether a mob or an npc is defeated (SPEC §10.1, from 0.18): not alive, not conscious, or captured. Derived, never written. */
 export const defeated = (o) => !!o && (o.alive === false || o.conscious === false || o.captured === true);
@@ -419,7 +419,7 @@ export function readWorld(doc) {
   // ---------- light (§7.8, §10.11, §13.12, from 0.15) ----------
   /** `lightOf(id)`: the light a place says, after inheritance, or null; `lightSource(id)`: the light source an object is, or null;
    *  `lightOnMap(map, level, { day, flags })`: how lit each cell of a level is. See light.js. */
-  const { lightOf, lightSource, lightOnMap } = makeLight({ all, up, get, locationOf, inherit, shapeOf, isGroup, mapOf, placedOn, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
+  const { lightOf, lightHalves, lightSource, lightOnMap, ownLevel } = makeLight({ all, up, get, locationOf, inherit, shapeOf, isGroup, mapOf, placedOn, plan, from015: !older(version, "0.15"), from04: !older(version, "0.4") });
 
   /** the day (SPEC §5.2): { dawn, dusk, dawnMinutes, duskMinutes }; and whether the world is a game's copy (§5.3) */
   const day = dayOf(doc), game = doc.world?.game && typeof doc.world.game === "object" ? doc.world.game : null;
@@ -428,5 +428,5 @@ export function readWorld(doc) {
 
   return { doc, version, day, game, atLarge: loose, byId, get, all, children: (id) => children.get(id) || [], passages, root,
     ancestors, breadcrumb, within, inherit, locationOf, shapeOf, surfaceOf, compassOf, isSiteMark, isGroup, groupOf, isUnknown, placesIn, mapOf, placedOn, groundOf, waysInto, entryOf, arrive, kind, kinds, movesOn, bounded, neighbours, across, derive, direction, inFloor, wallEdge,
-    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable, lightOf, lightSource, lightOnMap };
+    exits, exitsThroughDescendants, cluesPointingTo, level, levels, levelIndex, vertical, inferLevels, route, routeResult, routePlaces, routeMaps, travelTable, encounterRolls, rollTable, lightOf, lightHalves, lightOwn: ownLevel, lightSource, lightOnMap };
 }
