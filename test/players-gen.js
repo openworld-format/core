@@ -67,8 +67,8 @@ export function genWorld(seed, { hex = false, version = "0.15" } = {}) {
 
   // ---------- places ----------
   const places = [];
-  // `then` is a field of the format: objects that have it are built from entries, not written as literals
-  const withThen = (o, list) => Object.fromEntries([...Object.entries(o), ["then", list]]);
+  // `then` is a field of the format, and a format file arrives as text: the objects that have it are parsed from JSON text
+  const withThen = (o, list) => ({ ...o, ...JSON.parse(`{"then":${JSON.stringify(list)}}`) });
   const shown = (id, path) => [{ do: "show", text: mk(id, path) }];
   const loc = (slug, extra) => {
     const o = add({ ...base("location", slug), ...extra });
